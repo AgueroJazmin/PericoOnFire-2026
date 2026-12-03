@@ -1,0 +1,760 @@
+﻿@using System.Globalization
+@using PericoOnFire_2026.Shared.DTOs
+@using PericoOnFire_2026.Shared.ENUM
+@using PericoOnFire_2026.Servicio.ServicioHttp
+@inject IHttpServicio http
+
+<div class="vp-barra">
+    <button class="btn btn-dark" type="button" @onclick="Alternar">
+        <i class="bi @(abierto ? "bi-x-lg" : "bi-plus-lg")"></i> @(abierto ? "Cerrar" : "Cargar productos")
+    </button>
+    <span class="vp-ayuda">Cargá uno o varios productos con sus tamaños (simple, doble, 8 porciones, grande…).</span>
+</div>
+
+@if (abierto)
+{
+    <div class="vp-panel">
+        <h5 class="vp-titulo">Cargar productos</h5>
+        <p class="vp-intro">
+            El nombre se arma solo con: <b>Tipo + Tamaño + Nombre</b> (o <b>Tipo + Nombre + Tamaño</b>, vos elegís el orden).
+        </p>
+
+        <div class="vp-paso">
+            <label class="form-label">1. Subcategoría y sector <small class="text-muted">(valen para los productos nuevos)</small></label>
+            <div class="vp-dos">
+                <select class="form-select" value="@idSubcategoria" @onchange="CambiarSubcategoria">
+                    <option value="0">Seleccione subcategoría</option>
+                    @foreach (var sub in Subcategorias)
+                    {
+                        <option value="@sub.Id">@sub.NombreCategoria › @sub.NombreSubcategoria</option>
+                    }
+                </select>
+                <select class="form-select" @bind="sector">
+                    @foreach (var s in Enum.GetValues<EnumSectorDestino>())
+                    {
+                        <option value="@s">@s</option>
+                    }
+                </select>
+            </div>
+
+            <div class="vp-tipo">
+                <label class="form-label">Tipo <small class="text-muted">(se completa con la subcategoría; corregilo o vaciá si tus nombres no lo llevan. Ej: Hamburguesa, Pizza, Lomito)</small></label>
+                <input class="form-control" placeholder="Ej: Hamburguesa" @bind="tipo" @bind:event="oninput" />
+            </div>
+        </div>
+
+        <div class="vp-paso">
+            <label class="form-label">2. Tamaños <small class="text-muted">(simple, doble, 8 porciones, grande, chica…)</small></label>
+
+            <div class="vp-orden">
+                <label class="vp-mini">Orden del nombre</label>
+                <select class="form-select form-select-sm" value="@(tamanioPrimero ? "tamanio" : "nombre")" @onchange="CambiarOrden">
+                    <option value="tamanio">Tipo + Tamaño + Nombre (Hamburguesa Doble Cheddar)</option>
+                    <option value="nombre">Tipo + Nombre + Tamaño (Pizza Muzzarella 8 porciones)</option>
+                </select>
+                <small class="vp-ejemplo">Así quedará: <b>@Ejemplo()</b></small>
+            </div>
+
+            <div class="vp-variantes">
+                @for (var t = 0; t < tamanios.Count; t++)
+                {
+                    var ti = t;
+                    <div class="vp-variante">
+                        <div class="vp-variante-cab">
+                            <span>Tamaño @(ti + 1)</span>
+                            <button class="btn btn-sm btn-outline-danger" type="button" title="Quitar tamaño"
+                                    disabled="@(tamanios.Count <= 1)" @onclick="() => QuitarVariante(ti)">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                        <input class="form-control form-control-sm" placeholder="Ej: Doble, 8 porciones, X2"
+                               aria-label="Tamaño o variante"
+                               @bind="tamanios[ti]" @bind:event="oninput" />
+                    </div>
+                }
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="AgregarVariante">+ Agregar tamaño</button>
+            <div><small class="text-muted">Si dejás el tamaño vacío, el producto se crea solo con su tipo y nombre (ej.: "Hamburguesa Gaucha").</small></div>
+        </div>
+
+        <div class="vp-paso">
+            <label class="form-label">3. Productos y precios <small class="text-muted">(el nombre es lo que distingue cada uno: Cheddar, Muzzarella… podés dejarlo vacío)</small></label>
+
+            @for (var f = 0; f < sabores.Count; f++)
+            {
+                var fi = f;
+                <div class="vp-fila">
+                    <div class="vp-fila-cabecera">
+                        <input class="form-control" placeholder="Nombre. Ej: Cheddar y Onions"
+                               aria-label="Nombre del producto"
+                               @bind="sabores[fi]" @bind:event="oninput" />
+                        <button class="btn btn-outline-secondary" type="button" title="Duplicar fila con sus precios"
+                                @onclick="() => DuplicarFila(fi)">
+                            <i class="bi bi-files"></i>
+                        </button>
+                        <button class="btn btn-outline-danger" type="button" title="Quitar fila"
+                                disabled="@(sabores.Count <= 1)" @onclick="() => QuitarFila(fi)">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+
+                    <div class="vp-precios">
+                        @for (var c = 0; c < tamanios.Count; c++)
+                        {
+                            var ci = c;
+                            var nombre = ArmarNombre(fi, ci);
+                            var existente = BuscarExistente(nombre);
+                            <div class="vp-celda @(existente != null ? "vp-existe" : "")">
+                                <label class="vp-celda-tam">@EtiquetaVariante(ci)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input type="number" min="0" step="any" class="form-control"
+                                           aria-label="Precio @nombre"
+                                           value="@FormatoPrecio(precios[fi][ci])"
+                                           @onchange="e => SetPrecio(fi, ci, e)" />
+                                </div>
+                                @if (nombre.Length > 0)
+                                {
+                                    <small class="vp-nombre">@nombre</small>
+                                    @if (existente != null)
+                                    {
+                                        <small class="vp-estado vp-estado-existe">
+                                            @(existente.Componentes.Any() ? "Es una promo: no se modifica" : $"Ya cargado: $ {existente.Precio:N0}{(existente.Activo ? "" : " (desactivado)")}")
+                                        </small>
+                                    }
+                                    else if (precios[fi][ci] != null)
+                                    {
+                                        <small class="vp-estado vp-estado-nuevo">Se creará</small>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="AgregarFila">+ Agregar producto</button>
+        </div>
+
+        <div class="form-check vp-check">
+            <input type="checkbox" class="form-check-input" id="vpActualizar" @bind="actualizarExistentes" />
+            <label class="form-check-label" for="vpActualizar">Actualizar el precio de los productos que ya existen (y reactivar los desactivados)</label>
+        </div>
+
+        @{
+            var resumen = Resumen();
+        }
+        @if (resumen.Nuevos + resumen.Actualizar + resumen.SinCambios > 0)
+        {
+            <div class="vp-resumen">
+                Se crearán <b>@resumen.Nuevos</b>
+                @if (actualizarExistentes)
+                {
+                    <span>, se actualizarán <b>@resumen.Actualizar</b></span>
+                }
+                <span> y quedarán sin cambios <b>@resumen.SinCambios</b>.</span>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(mensaje))
+        {
+            <div class="alert @(mensajeError ? "alert-warning" : "alert-success") mt-2">@mensaje</div>
+        }
+
+        <div class="vp-botones">
+            <button class="btn btn-success" type="button" disabled="@guardando" @onclick="Guardar">
+                @(guardando ? "Guardando…" : "Guardar productos")
+            </button>
+            <button class="btn btn-outline-primary" type="button" disabled="@guardando" @onclick="TraerProductos">
+                Traer lo ya cargado
+            </button>
+            <button class="btn btn-outline-secondary" type="button" disabled="@guardando" @onclick="LimpiarPrecios">
+                Limpiar precios
+            </button>
+        </div>
+    </div>
+}
+
+<style>
+    .vp-barra {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        flex-wrap: wrap;
+        margin: .75rem 0;
+    }
+
+    .vp-ayuda {
+        color: #6c757d;
+        font-size: .9rem;
+    }
+
+    .vp-panel {
+        margin-bottom: 1rem;
+        padding: 1rem;
+        border: 1px solid #dee2e6;
+        border-radius: 10px;
+        background: #f8f9fa;
+    }
+
+    .vp-titulo {
+        margin-bottom: .25rem;
+    }
+
+    .vp-intro {
+        color: #6c757d;
+        font-size: .9rem;
+        margin-bottom: 1rem;
+    }
+
+    .vp-paso {
+        margin-bottom: 1rem;
+    }
+
+    .vp-dos {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: .75rem;
+    }
+
+    .vp-tipo {
+        margin-top: .75rem;
+    }
+
+    .vp-orden {
+        max-width: 460px;
+        margin-bottom: .75rem;
+    }
+
+    .vp-ejemplo {
+        display: block;
+        margin-top: .3rem;
+        color: #198754;
+    }
+
+    .vp-variantes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .6rem;
+        margin-bottom: .5rem;
+    }
+
+    .vp-variante {
+        width: 220px;
+        padding: .6rem;
+        border: 1px solid #e3e6ea;
+        border-radius: 8px;
+        background: #fff;
+    }
+
+    .vp-variante-cab {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: .35rem;
+        font-weight: 700;
+        font-size: .85rem;
+        color: #555;
+    }
+
+    .vp-mini {
+        display: block;
+        margin-top: .35rem;
+        font-size: .75rem;
+        color: #6c757d;
+    }
+
+    .vp-fila {
+        margin-bottom: .75rem;
+        padding: .75rem;
+        border: 1px solid #e3e6ea;
+        border-radius: 8px;
+        background: #fff;
+    }
+
+    .vp-fila-cabecera {
+        display: flex;
+        gap: .4rem;
+        margin-bottom: .6rem;
+    }
+
+        .vp-fila-cabecera .form-control {
+            flex: 1 1 auto;
+        }
+
+    .vp-precios {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .6rem;
+    }
+
+    .vp-celda {
+        flex: 1 1 160px;
+        max-width: 240px;
+        padding: .4rem;
+        border-radius: 6px;
+    }
+
+        .vp-celda.vp-existe {
+            background: #fffdf2;
+        }
+
+    .vp-celda-tam {
+        font-size: .8rem;
+        font-weight: 700;
+        color: #6c757d;
+    }
+
+    .vp-nombre {
+        display: block;
+        margin-top: .15rem;
+        color: #6c757d;
+        font-size: .75rem;
+        word-break: break-word;
+    }
+
+    .vp-estado {
+        display: block;
+        font-size: .75rem;
+        font-weight: 600;
+    }
+
+    .vp-estado-existe {
+        color: #b58100;
+    }
+
+    .vp-estado-nuevo {
+        color: #198754;
+    }
+
+    .vp-check {
+        margin-bottom: .75rem;
+    }
+
+    .vp-resumen {
+        padding: .4rem .6rem;
+        border-radius: 6px;
+        background: #e8f5e9;
+        font-size: .9rem;
+    }
+
+    .vp-botones {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem;
+        margin-top: .75rem;
+    }
+
+    @@media (max-width: 576px) {
+        .vp-dos {
+            grid-template-columns: 1fr;
+        }
+
+        .vp-variante {
+            width: 100%;
+        }
+
+        .vp-celda {
+            flex: 1 1 100%;
+            max-width: none;
+        }
+
+        .vp-botones .btn {
+            width: 100%;
+        }
+    }
+</style>
+
+@code {
+    [Parameter] public List<SubcategoriaListadoDTO> Subcategorias { get; set; } = new();
+    [Parameter] public List<ProductoListadoDTO> Productos { get; set; } = new();
+    [Parameter] public EventCallback OnGuardado { get; set; }
+
+    private bool abierto;
+    private bool guardando;
+    private string mensaje = "";
+    private bool mensajeError;
+
+    private int idSubcategoria;
+    private EnumSectorDestino sector = EnumSectorDestino.Cocina;
+    private string tipo = "";
+    private bool actualizarExistentes = true;
+
+    // true  -> Tipo + Tamaño + Nombre   (Hamburguesa Doble Cheddar)
+    // false -> Tipo + Nombre + Tamaño   (Pizza Muzzarella 8 porciones)
+    private bool tamanioPrimero = true;
+
+    // Una columna por tamaño, una fila por producto; precios[fila][columna] (null = no se carga).
+    private List<string> tamanios = new() { "", "", "" };
+    private List<string> sabores = new() { "" };
+    private List<List<decimal?>> precios = new() { new() { null, null, null } };
+
+    private void Alternar()
+    {
+        abierto = !abierto;
+        mensaje = "";
+    }
+
+    private void CambiarOrden(ChangeEventArgs e)
+    {
+        tamanioPrimero = e.Value?.ToString() != "nombre";
+        mensaje = "";
+    }
+
+    // Al elegir la subcategoría se completa el tipo (Hamburguesas -> Hamburguesa); se puede corregir.
+    private void CambiarSubcategoria(ChangeEventArgs e)
+    {
+        idSubcategoria = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        var sub = Subcategorias.FirstOrDefault(s => s.Id == idSubcategoria);
+        tipo = sub == null ? "" : AutoTipo(sub.NombreSubcategoria);
+        mensaje = "";
+    }
+
+    // Solo singulariza si es UNA palabra (Hamburguesas -> Hamburguesa). "Papas Fritas" queda igual.
+    private static string AutoTipo(string? nombreSubcategoria)
+    {
+        var texto = (nombreSubcategoria ?? "").Trim();
+        var unaPalabra = !texto.Contains(' ');
+        if (unaPalabra && texto.Length > 3 &&
+            (texto.EndsWith("as", StringComparison.OrdinalIgnoreCase) || texto.EndsWith("os", StringComparison.OrdinalIgnoreCase)))
+            texto = texto[..^1];
+        return texto;
+    }
+
+    private void AgregarVariante()
+    {
+        tamanios.Add("");
+        foreach (var fila in precios) fila.Add(null);
+    }
+
+    private void QuitarVariante(int columna)
+    {
+        if (tamanios.Count <= 1) return;
+        tamanios.RemoveAt(columna);
+        foreach (var fila in precios) fila.RemoveAt(columna);
+    }
+
+    private void AgregarFila()
+    {
+        sabores.Add("");
+        precios.Add(Enumerable.Repeat<decimal?>(null, tamanios.Count).ToList());
+    }
+
+    private void DuplicarFila(int fila)
+    {
+        sabores.Insert(fila + 1, "");
+        precios.Insert(fila + 1, precios[fila].ToList());
+    }
+
+    private void QuitarFila(int fila)
+    {
+        if (sabores.Count <= 1) return;
+        sabores.RemoveAt(fila);
+        precios.RemoveAt(fila);
+    }
+
+    private void LimpiarPrecios()
+    {
+        foreach (var fila in precios)
+            for (var c = 0; c < fila.Count; c++) fila[c] = null;
+        mensaje = "";
+    }
+
+    private void SetPrecio(int fila, int columna, ChangeEventArgs e)
+    {
+        var texto = e.Value?.ToString();
+        if (decimal.TryParse(texto, NumberStyles.Any, CultureInfo.InvariantCulture, out var valor) && valor > 0)
+            precios[fila][columna] = valor;
+        else
+            precios[fila][columna] = null;
+    }
+
+    private static string FormatoPrecio(decimal? precio) =>
+        precio.HasValue ? precio.Value.ToString(CultureInfo.InvariantCulture) : "";
+
+    private string EtiquetaVariante(int columna)
+    {
+        var texto = (tamanios[columna] ?? "").Trim();
+        return texto.Length > 0 ? texto : $"Tamaño {columna + 1}";
+    }
+
+    private string Armar(string? nombre, string? tamanio)
+    {
+        var orden = tamanioPrimero
+            ? new[] { tipo, tamanio, nombre }
+            : new[] { tipo, nombre, tamanio };
+        return string.Join(" ", orden.Select(x => (x ?? "").Trim()).Where(x => x.Length > 0));
+    }
+
+    private string ArmarNombre(int fila, int columna) => Armar(sabores[fila], tamanios[columna]);
+
+    // Ejemplo en vivo para que se entienda cómo queda el nombre.
+    private string Ejemplo()
+    {
+        var tam = tamanios.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)) ?? "Doble";
+        var nom = sabores.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? "Cheddar";
+        var texto = Armar(nom, tam);
+        return texto.Length > 0 ? texto : "…";
+    }
+
+    // Compara sin importar mayúsculas, tildes ni espacios de más.
+    private static string Normalizar(string? texto)
+    {
+        var limpio = string.Join(" ", (texto ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .ToLowerInvariant();
+        return limpio
+            .Replace('á', 'a').Replace('à', 'a').Replace('ä', 'a')
+            .Replace('é', 'e').Replace('è', 'e').Replace('ë', 'e')
+            .Replace('í', 'i').Replace('ì', 'i').Replace('ï', 'i')
+            .Replace('ó', 'o').Replace('ò', 'o').Replace('ö', 'o')
+            .Replace('ú', 'u').Replace('ù', 'u').Replace('ü', 'u');
+    }
+
+    private ProductoListadoDTO? BuscarExistente(string nombre)
+    {
+        if (string.IsNullOrWhiteSpace(nombre)) return null;
+        var clave = Normalizar(nombre);
+        return Productos.FirstOrDefault(p => Normalizar(p.Nombre) == clave);
+    }
+
+    private static string[] Palabras(string? texto) =>
+        (texto ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    // Separa el nombre de un producto ya cargado en (tamaño, nombre base) según el orden elegido.
+    // Si varios tamaños coinciden, gana el que usa más palabras (así "Simple Perico" va al tamaño "Simple").
+    private (int Columna, string Base)? SepararNombre(string nombreProducto, bool usarTipo)
+    {
+        var palabras = Palabras(nombreProducto);
+        var mejorColumna = -1;
+        var mejorConsumidas = -1;
+        var mejorBase = "";
+
+        for (var c = 0; c < tamanios.Count; c++)
+        {
+            var palabrasTipo = usarTipo ? Palabras(tipo) : Array.Empty<string>();
+            var palabrasTam = Palabras(tamanios[c]);
+            var prefijo = tamanioPrimero ? palabrasTipo.Concat(palabrasTam).ToArray() : palabrasTipo;
+            var sufijo = tamanioPrimero ? Array.Empty<string>() : palabrasTam;
+            var consumidas = prefijo.Length + sufijo.Length;
+
+            if (palabras.Length <= consumidas) continue;
+
+            var okPrefijo = prefijo.Select((w, i) => Normalizar(w) == Normalizar(palabras[i])).All(x => x);
+            var okSufijo = sufijo.Select((w, i) => Normalizar(w) == Normalizar(palabras[palabras.Length - sufijo.Length + i])).All(x => x);
+            if (!okPrefijo || !okSufijo) continue;
+
+            if (consumidas > mejorConsumidas)
+            {
+                mejorConsumidas = consumidas;
+                mejorColumna = c;
+                mejorBase = string.Join(" ", palabras.Skip(prefijo.Length).Take(palabras.Length - consumidas));
+            }
+        }
+
+        return mejorColumna < 0 ? null : (mejorColumna, mejorBase);
+    }
+
+    private int FilaVacia()
+    {
+        for (var f = 0; f < sabores.Count; f++)
+            if (string.IsNullOrWhiteSpace(sabores[f]) && precios[f].All(x => x == null)) return f;
+        return -1;
+    }
+
+    // Trae a la grilla los productos ya cargados de la subcategoría elegida, con sus precios actuales.
+    private void TraerProductos()
+    {
+        mensajeError = true;
+
+        if (idSubcategoria == 0)
+        {
+            mensaje = "Elegí primero la subcategoría.";
+            return;
+        }
+        if (tamanios.All(t => string.IsNullOrWhiteSpace(t)))
+        {
+            mensaje = "Definí primero los tamaños (por ejemplo Simple, Doble, Triple) y después tocá \"Traer lo ya cargado\".";
+            return;
+        }
+
+        var candidatos = Productos.Where(p => p.IdSubcategoria == idSubcategoria && !p.Componentes.Any()).ToList();
+        if (!candidatos.Any())
+        {
+            mensaje = "Esa subcategoría todavía no tiene productos cargados.";
+            return;
+        }
+
+        var cargados = 0;
+        var sinUbicar = new List<string>();
+
+        foreach (var p in candidatos)
+        {
+            var separado = SepararNombre(p.Nombre, true);
+            if (separado == null)
+            {
+                sinUbicar.Add(p.Nombre);
+                continue;
+            }
+
+            var (columna, nombreBase) = separado.Value;
+            var fila = sabores.FindIndex(s => Normalizar(s) == Normalizar(nombreBase));
+            if (fila < 0)
+            {
+                fila = FilaVacia();
+                if (fila < 0)
+                {
+                    AgregarFila();
+                    fila = sabores.Count - 1;
+                }
+                sabores[fila] = nombreBase;
+            }
+
+            precios[fila][columna] = p.Precio;
+            cargados++;
+        }
+
+        mensajeError = cargados == 0 || sinUbicar.Any();
+
+        if (cargados == 0)
+        {
+            var ayuda = !string.IsNullOrWhiteSpace(tipo) && candidatos.Any(p => SepararNombre(p.Nombre, false) != null)
+                ? $" Parece que esos nombres no llevan la palabra \"{tipo.Trim()}\": vaciá el campo Tipo y volvé a probar."
+                : " Revisá que los tamaños y el orden del nombre coincidan con cómo están escritos hoy.";
+            mensaje = "No pude ubicar ningún producto con esos tamaños." + ayuda;
+            return;
+        }
+
+        mensaje = $"Se trajeron {cargados} productos." +
+            (sinUbicar.Any()
+                ? $" {sinUbicar.Count} no coinciden con los tamaños definidos (ej.: {string.Join(", ", sinUbicar.Take(3))}). Agregá ese tamaño como columna y volvé a tocar."
+                : "");
+    }
+
+    private List<(int Fila, int Columna, string Nombre, decimal Precio, ProductoListadoDTO? Existente)> ObtenerCeldas()
+    {
+        var lista = new List<(int Fila, int Columna, string Nombre, decimal Precio, ProductoListadoDTO? Existente)>();
+        for (var f = 0; f < sabores.Count; f++)
+            for (var c = 0; c < tamanios.Count; c++)
+            {
+                var precio = precios[f][c];
+                if (precio == null || precio <= 0) continue;
+                var nombre = ArmarNombre(f, c);
+                lista.Add((f, c, nombre, precio.Value, BuscarExistente(nombre)));
+            }
+        return lista;
+    }
+
+    // Un existente "necesita cambio" si cambió el precio o estaba desactivado (se reactiva al guardarlo).
+    private static bool NecesitaCambio(ProductoListadoDTO existente, decimal precio) =>
+        existente.Precio != precio || !existente.Activo;
+
+    private (int Nuevos, int Actualizar, int SinCambios) Resumen()
+    {
+        var celdas = ObtenerCeldas().Where(x => x.Nombre.Length > 0).ToList();
+        var nuevos = celdas.Count(x => x.Existente == null);
+        var actualizar = celdas.Count(x => x.Existente != null && !x.Existente.Componentes.Any() && NecesitaCambio(x.Existente, x.Precio));
+        var sinCambios = celdas.Count - nuevos - actualizar;
+        return (nuevos, actualizar, sinCambios);
+    }
+
+    private async Task Guardar()
+    {
+        if (guardando) return;
+
+        mensaje = "";
+        mensajeError = true;
+
+        var celdas = ObtenerCeldas();
+
+        if (!celdas.Any())
+        {
+            mensaje = "Cargá el precio de al menos un producto.";
+            return;
+        }
+        if (celdas.Any(x => x.Nombre.Length == 0))
+        {
+            mensaje = "Hay un precio sin nombre: completá el tipo, el nombre o el tamaño.";
+            return;
+        }
+        if (celdas.Any(x => x.Nombre.Length > 100))
+        {
+            mensaje = "Hay un nombre que supera los 100 caracteres.";
+            return;
+        }
+
+        var repetido = celdas.GroupBy(x => Normalizar(x.Nombre)).FirstOrDefault(g => g.Count() > 1);
+        if (repetido != null)
+        {
+            mensaje = $"El nombre \"{repetido.First().Nombre}\" se repite en la grilla. Revisá los tamaños y los nombres.";
+            return;
+        }
+
+        if (celdas.Any(x => x.Existente == null) && idSubcategoria == 0)
+        {
+            mensaje = "Elegí la subcategoría para los productos nuevos.";
+            return;
+        }
+
+        guardando = true;
+        int creados = 0, actualizados = 0, sinCambios = 0, omitidos = 0;
+        var errores = new List<string>();
+
+        try
+        {
+            foreach (var x in celdas)
+            {
+                if (x.Existente != null)
+                {
+                    if (x.Existente.Componentes.Any()) { omitidos++; continue; }
+                    if (!actualizarExistentes || !NecesitaCambio(x.Existente, x.Precio)) { sinCambios++; continue; }
+
+                    // Cambia el precio y reactiva el producto; subcategoría y sector quedan como estaban.
+                    var dtoEditar = new ProductoCrearDTO
+                    {
+                        Nombre = x.Existente.Nombre,
+                        Precio = x.Precio,
+                        IdSubcategoria = x.Existente.IdSubcategoria,
+                        SectorDestino = x.Existente.SectorDestino,
+                        Activo = true
+                    };
+                    var respPut = await http.Put<ProductoCrearDTO>($"api/Producto/{x.Existente.Id}", dtoEditar);
+                    if (respPut.Error) errores.Add($"{x.Nombre}: {respPut.ObtenerError()}");
+                    else actualizados++;
+                }
+                else
+                {
+                    var dtoNuevo = new ProductoCrearDTO
+                    {
+                        Nombre = x.Nombre,
+                        Precio = x.Precio,
+                        IdSubcategoria = idSubcategoria,
+                        SectorDestino = sector,
+                        Activo = true
+                    };
+                    var respPost = await http.Post<ProductoCrearDTO, int>("api/Producto", dtoNuevo);
+                    if (respPost.Error) errores.Add($"{x.Nombre}: {respPost.ObtenerError()}");
+                    else creados++;
+                }
+            }
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            errores.Add("Se cortó la conexión. Revisá qué productos quedaron cargados antes de reintentar.");
+        }
+        finally
+        {
+            guardando = false;
+        }
+
+        var partes = new List<string>();
+        if (creados > 0) partes.Add($"{creados} creados");
+        if (actualizados > 0) partes.Add($"{actualizados} actualizados");
+        if (sinCambios > 0) partes.Add($"{sinCambios} sin cambios");
+        if (omitidos > 0) partes.Add($"{omitidos} omitidos por ser promos");
+
+        mensajeError = errores.Any();
+        mensaje = (partes.Any() ? "Listo: " + string.Join(", ", partes) + ". " : "") + string.Join(" ", errores);
+
+        await OnGuardado.InvokeAsync();
+    }
+}

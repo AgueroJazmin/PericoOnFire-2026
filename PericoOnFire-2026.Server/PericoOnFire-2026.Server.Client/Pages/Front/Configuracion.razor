@@ -303,169 +303,133 @@
                         <h3>Productos</h3>
                     </div>
 
-
-                    <EditForm Model="producto" OnValidSubmit="GuardarProducto">
-                        <DataAnnotationsValidator />
-                        <ValidationSummary />
-
-                        <div class="form-line productos-form">
-
-                            <div>
-                                <label class="form-label">Nombre</label>
-                                <InputText class="form-control"
-                                           placeholder="Ej: Hamburguesa doble cheddar"
-                                           @bind-Value="producto.Nombre" />
-                            </div>
-
-                            <div>
-                                <label class="form-label">Precio</label>
-                                <div class="input-group">
-                                    <span class="input-group-text">$</span>
-                                    <InputNumber class="form-control"
-                                                 @bind-Value="producto.Precio" />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label class="form-label">Subcategoría</label>
-                                <InputSelect class="form-select"
-                                             @bind-Value="producto.IdSubcategoria">
-                                    <option value="0">Seleccione subcategoría</option>
-                                    @foreach (var sub in subcategorias)
-                                    {
-                                        <option value="@sub.Id">@sub.NombreSubcategoria</option>
-                                    }
-                                </InputSelect>
-                            </div>
-
-                            <div>
-                                <label class="form-label">Sector</label>
-                                <InputSelect class="form-select"
-                                             @bind-Value="producto.SectorDestino">
-                                    @foreach (var sector in Enum.GetValues<EnumSectorDestino>())
-                                    {
-                                        <option value="@sector">@sector</option>
-                                    }
-                                </InputSelect>
-                            </div>
-
-                            <button class="btn btn-dark btn-producto" type="submit">
-                                + Nuevo
-                            </button>
-
-                        </div>
-
-                    </EditForm>
+                    <PericoOnFire_2026.Server.Client.Shared.VariantesProducto Subcategorias="subcategorias" Productos="productos" OnGuardado="CargarProductos" />
 
                     <input class="form-control mt-3"
                            placeholder="Buscar producto, categoría o subcategoría..."
                            @bind="filtroProducto"
                            @bind:event="oninput" />
 
-                    <div class="tabla-scroll tabla-productos-scroll">
-                        <table class="table tabla-config tabla-productos mt-3">
-                            <thead>
-                                <tr>
-                                    <th>Producto</th>
-                                    <th>Categoría</th>
-                                    <th>Subcategoría</th>
-                                    <th>Precio</th>
-                                    <th>Sector</th>
-                                    <th>Activo</th>
-                                    <th style="width: 130px;">Acciones</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var p in ProductosFiltrados)
-                                {
-                                    <tr>
-                                        <td>
-                                            @if (editandoProductoId == p.Id)
-                                            {
-                                                <input class="form-control form-control-sm"
-                                                       @bind="editandoProducto.Nombre" />
-                                            }
-                                            else
-                                            {
-                                                @p.Nombre
-                                            }
-                                        </td>
+                    @foreach (var grupo in GruposProductos)
+                    {
+                        var idSub = grupo.Key;
+                        var abierto = !string.IsNullOrWhiteSpace(filtroProducto) || subcategoriasAbiertas.Contains(idSub);
 
-                                        <td>@p.NombreCategoria</td>
-                                        <td>
-                                            @if (editandoProductoId == p.Id)
-                                            {
-                                                <select class="form-select form-select-sm" @bind="editandoProducto.IdSubcategoria">
-                                                    @foreach (var sub in subcategorias)
-                                                    {
-                                                        <option value="@sub.Id">@sub.NombreSubcategoria</option>
-                                                    }
-                                                </select>
-                                            }
-                                            else
-                                            {
-                                                @p.NombreSubcategoria
-                                            }
-                                        </td>
+                        <div class="grupo-prod">
+                            <button type="button" class="grupo-prod-cab" @onclick="() => AlternarGrupo(idSub)">
+                                <i class="bi @(abierto ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                                <span class="grupo-prod-nombre">@grupo.First().NombreCategoria › @grupo.First().NombreSubcategoria</span>
+                                <span class="badge bg-secondary">@grupo.Count()</span>
+                            </button>
 
-                                        <td>
-                                            @if (editandoProductoId == p.Id)
+                            @if (abierto)
+                            {
+                                <div class="tabla-scroll tabla-productos-scroll">
+                                    <table class="table tabla-config tabla-productos mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Producto</th>
+                                                <th>Categoría</th>
+                                                <th>Subcategoría</th>
+                                                <th>Precio</th>
+                                                <th>Sector</th>
+                                                <th>Activo</th>
+                                                <th style="width: 130px;">Acciones</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var p in grupo)
                                             {
-                                                <input type="number"
-                                                       class="form-control form-control-sm"
-                                                       @bind="editandoProducto.Precio" />
-                                            }
-                                            else
-                                            {
-                                                @($"$ {p.Precio:N0}")
-                                            }
-                                        </td>
+                                                <tr>
+                                                    <td>
+                                                        @if (editandoProductoId == p.Id)
+                                                        {
+                                                            <input class="form-control form-control-sm"
+                                                                   @bind="editandoProducto.Nombre" />
+                                                        }
+                                                        else
+                                                        {
+                                                            @p.Nombre
+                                                        }
+                                                    </td>
 
+                                                    <td>@p.NombreCategoria</td>
+                                                    <td>
+                                                        @if (editandoProductoId == p.Id)
+                                                        {
+                                                            <select class="form-select form-select-sm" @bind="editandoProducto.IdSubcategoria">
+                                                                @foreach (var sub in subcategorias)
+                                                                {
+                                                                    <option value="@sub.Id">@sub.NombreSubcategoria</option>
+                                                                }
+                                                            </select>
+                                                        }
+                                                        else
+                                                        {
+                                                            @p.NombreSubcategoria
+                                                        }
+                                                    </td>
 
-                                        <td>@p.SectorDestino</td>
+                                                    <td>
+                                                        @if (editandoProductoId == p.Id)
+                                                        {
+                                                            <input type="number"
+                                                                   class="form-control form-control-sm"
+                                                                   @bind="editandoProducto.Precio" />
+                                                        }
+                                                        else
+                                                        {
+                                                            @($"$ {p.Precio:N0}")
+                                                        }
+                                                    </td>
 
-                                        <td>
-                                            @if (p.Activo)
-                                            {
-                                                <span class="badge bg-success">Sí</span>
+                                                    <td>@p.SectorDestino</td>
+
+                                                    <td>
+                                                        @if (p.Activo)
+                                                        {
+                                                            <span class="badge bg-success">Sí</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-secondary">No</span>
+                                                        }
+                                                    </td>
+
+                                                    <td class="acciones">
+                                                        @if (editandoProductoId == p.Id)
+                                                        {
+                                                            <button class="btn btn-sm btn-success"
+                                                                    @onclick="() => GuardarEdicionProducto(p)">
+                                                                <i class="bi bi-check-lg"></i>
+                                                            </button>
+
+                                                            <button class="btn btn-sm btn-secondary"
+                                                                    @onclick="CancelarEdicion">
+                                                                <i class="bi bi-x-lg"></i>
+                                                            </button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <button class="btn btn-sm btn-outline-primary"
+                                                                    @onclick="() => EditarProducto(p)">
+                                                                <i class="bi bi-pencil"></i>
+                                                            </button>
+
+                                                            <button class="btn btn-sm btn-outline-danger"
+                                                                    @onclick="() => EliminarProducto(p.Id)">
+                                                                <i class="bi bi-trash"></i>
+                                                            </button>
+                                                        }
+                                                    </td>
+                                                </tr>
                                             }
-                                            else
-                                            {
-                                                <span class="badge bg-secondary">No</span>
-                                            }
-                                        </td>
-
-                                        <td class="acciones">
-                                            @if (editandoProductoId == p.Id)
-                                            {
-                                                <button class="btn btn-sm btn-success"
-                                                        @onclick="() => GuardarEdicionProducto(p)">
-                                                    <i class="bi bi-check-lg"></i>
-                                                </button>
-
-                                                <button class="btn btn-sm btn-secondary"
-                                                        @onclick="CancelarEdicion">
-                                                    <i class="bi bi-x-lg"></i>
-                                                </button>
-                                            }
-                                            else
-                                            {
-                                                <button class="btn btn-sm btn-outline-primary"
-                                                        @onclick="() => EditarProducto(p)">
-                                                    <i class="bi bi-pencil"></i>
-                                                </button>
-
-                                                <button class="btn btn-sm btn-outline-danger"
-                                                        @onclick="() => EliminarProducto(p.Id)">
-                                                    <i class="bi bi-trash"></i>
-                                                </button>
-                                            }
-                                        </td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        </div>
+                    }
                 }
 
                 @if (seccionActiva == "promos")
@@ -1296,6 +1260,35 @@
 
     .subcategorias-form {
         grid-template-columns: 260px 1fr 240px;
+    }
+
+    .grupo-prod {
+        margin-top: .6rem;
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #fff;
+    }
+
+    .grupo-prod-cab {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        width: 100%;
+        padding: .6rem .8rem;
+        border: 0;
+        background: #eeeeee;
+        color: #555;
+        font-weight: 600;
+        text-align: left;
+    }
+
+        .grupo-prod-cab:hover {
+            background: #e4e4e4;
+        }
+
+    .grupo-prod-nombre {
+        flex: 1 1 auto;
     }
 
     .productos-form {
@@ -2611,6 +2604,33 @@
                 p.Nombre.Contains(filtroProducto, StringComparison.OrdinalIgnoreCase)
                 || p.NombreCategoria.Contains(filtroProducto, StringComparison.OrdinalIgnoreCase)
                 || p.NombreSubcategoria.Contains(filtroProducto, StringComparison.OrdinalIgnoreCase));
+
+    // Listado de productos desplegable por subcategoría (arranca todo cerrado).
+    // Si hay algo escrito en el buscador, se muestran abiertos los grupos que coinciden.
+    private HashSet<int> subcategoriasAbiertas = new();
+
+    private IEnumerable<IGrouping<int, ProductoListadoDTO>> GruposProductos =>
+        ProductosFiltrados
+            .GroupBy(p => p.IdSubcategoria)
+            .OrderBy(g => g.First().NombreCategoria)
+            .ThenBy(g => g.First().NombreSubcategoria);
+
+    private void AlternarGrupo(int idSubcategoria)
+    {
+        if (subcategoriasAbiertas.Contains(idSubcategoria))
+        {
+            subcategoriasAbiertas.Remove(idSubcategoria);
+
+            // Si se estaba editando un producto de este grupo, se cancela la edición al cerrarlo.
+            if (editandoProductoId != null &&
+                productos.Any(p => p.Id == editandoProductoId && p.IdSubcategoria == idSubcategoria))
+                CancelarEdicion();
+        }
+        else
+        {
+            subcategoriasAbiertas.Add(idSubcategoria);
+        }
+    }
 
     private async Task CargarUsuarios()
     {
