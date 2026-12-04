@@ -9,7 +9,7 @@
         @foreach (var a in avisos)
         {
             <div class="aviso-promo-item">
-                <strong>💡 Hay una promo para esto:</strong>
+                <strong> Hay una promo para esto:</strong>
                 @a.Promo.Nombre
                 <div class="aviso-promo-detalle">
                     @a.Veces @(a.Veces == 1 ? "promo" : "promos") = $@((a.Promo.Precio * a.Veces).ToString("N0"))
