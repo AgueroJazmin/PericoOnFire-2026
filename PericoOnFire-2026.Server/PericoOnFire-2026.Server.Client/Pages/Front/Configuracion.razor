@@ -316,11 +316,26 @@
                         var abierto = !string.IsNullOrWhiteSpace(filtroProducto) || subcategoriasAbiertas.Contains(idSub);
 
                         <div class="grupo-prod">
-                            <button type="button" class="grupo-prod-cab" @onclick="() => AlternarGrupo(idSub)">
-                                <i class="bi @(abierto ? "bi-chevron-down" : "bi-chevron-right")"></i>
-                                <span class="grupo-prod-nombre">@grupo.First().NombreCategoria › @grupo.First().NombreSubcategoria</span>
-                                <span class="badge bg-secondary">@grupo.Count()</span>
-                            </button>
+                            <div class="grupo-prod-cab">
+                                <button type="button" class="grupo-prod-toggle" @onclick="() => AlternarGrupo(idSub)">
+                                    <i class="bi @(abierto ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                                    <span class="grupo-prod-nombre">@grupo.First().NombreCategoria › @grupo.First().NombreSubcategoria</span>
+                                    <span class="badge bg-secondary">@grupo.Count()</span>
+                                </button>
+
+                                @{
+                                    var conPrefijo = string.IsNullOrWhiteSpace(filtroProducto) ? ContarConPrefijoSubcategoria(idSub) : 0;
+                                }
+                                @if (conPrefijo > 0)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                                            title="Quita el nombre de la subcategoría del inicio de los nombres"
+                                            disabled="@limpiandoNombres"
+                                            @onclick="() => QuitarSubcategoriaDeNombres(idSub)">
+                                        <i class="bi bi-eraser"></i> Quitar "@grupo.First().NombreSubcategoria" de @conPrefijo nombres
+                                    </button>
+                                }
+                            </div>
 
                             @if (abierto)
                             {
@@ -1273,19 +1288,23 @@
     .grupo-prod-cab {
         display: flex;
         align-items: center;
-        gap: .6rem;
-        width: 100%;
-        padding: .6rem .8rem;
-        border: 0;
+        gap: .5rem;
+        padding: .35rem .6rem;
         background: #eeeeee;
+    }
+
+    .grupo-prod-toggle {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        flex: 1 1 auto;
+        padding: .3rem .2rem;
+        border: 0;
+        background: transparent;
         color: #555;
         font-weight: 600;
         text-align: left;
     }
-
-        .grupo-prod-cab:hover {
-            background: #e4e4e4;
-        }
 
     .grupo-prod-nombre {
         flex: 1 1 auto;
@@ -2630,6 +2649,94 @@
         {
             subcategoriasAbiertas.Add(idSubcategoria);
         }
+    }
+
+    // ---- Limpieza de nombres que quedaron con el nombre de la subcategoría adelante ----
+    // Ej.: en "Gaseosas y Saborizados", "Gaseosas y Saborizados Coca Cola 350 cc" pasa a "Coca Cola 350 cc".
+    private bool limpiandoNombres;
+
+    private static string[] PalabrasNombre(string? texto) =>
+        (texto ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string NormalizarNombre(string? texto) =>
+        (texto ?? "").Trim().ToLowerInvariant()
+            .Replace('á', 'a').Replace('é', 'e').Replace('í', 'i').Replace('ó', 'o').Replace('ú', 'u').Replace('ü', 'u');
+
+    // Devuelve el nombre sin el nombre de la subcategoría al inicio, o null si no empieza con él.
+    // También reconoce la forma en singular de una sola palabra (Hamburguesas -> Hamburguesa).
+    private static string? NombreSinSubcategoria(ProductoListadoDTO p)
+    {
+        var palabras = PalabrasNombre(p.Nombre);
+        var completo = (p.NombreSubcategoria ?? "").Trim();
+        var prefijos = new List<string> { completo };
+        if (!completo.Contains(' ') && completo.Length > 3 &&
+            (completo.EndsWith("as", StringComparison.OrdinalIgnoreCase) || completo.EndsWith("os", StringComparison.OrdinalIgnoreCase)))
+            prefijos.Add(completo[..^1]);
+
+        foreach (var prefijo in prefijos.OrderByDescending(x => x.Length))
+        {
+            var pw = PalabrasNombre(prefijo);
+            if (pw.Length == 0 || palabras.Length <= pw.Length) continue;
+            if (pw.Select((w, i) => NormalizarNombre(w) == NormalizarNombre(palabras[i])).All(x => x))
+                return string.Join(" ", palabras.Skip(pw.Length));
+        }
+        return null;
+    }
+
+    private int ContarConPrefijoSubcategoria(int idSubcategoria) =>
+        productos.Count(p => p.IdSubcategoria == idSubcategoria && !p.Componentes.Any() && NombreSinSubcategoria(p) != null);
+
+    private async Task QuitarSubcategoriaDeNombres(int idSubcategoria)
+    {
+        if (limpiandoNombres) return;
+
+        var lista = productos
+            .Where(p => p.IdSubcategoria == idSubcategoria && !p.Componentes.Any())
+            .Select(p => (Producto: p, Nuevo: NombreSinSubcategoria(p)))
+            .Where(x => x.Nuevo != null)
+            .ToList();
+        if (!lista.Any()) return;
+
+        var ejemplo = lista.First();
+        if (!await confirmacionGeneral!.PreguntarAsync(
+                $"Se va a quitar \"{ejemplo.Producto.NombreSubcategoria}\" del inicio del nombre de {lista.Count} productos " +
+                $"(por ejemplo \"{ejemplo.Producto.Nombre}\" pasa a \"{ejemplo.Nuevo}\"). El precio y el resto de los datos no cambian. ¿Continuar?"))
+            return;
+
+        limpiandoNombres = true;
+        var cambiados = 0;
+        var errores = new List<string>();
+
+        try
+        {
+            foreach (var x in lista)
+            {
+                var dto = new ProductoCrearDTO
+                {
+                    Nombre = x.Nuevo!,
+                    Precio = x.Producto.Precio,
+                    IdSubcategoria = x.Producto.IdSubcategoria,
+                    SectorDestino = x.Producto.SectorDestino,
+                    Activo = x.Producto.Activo
+                };
+                var resp = await http.Put<ProductoCrearDTO>($"api/Producto/{x.Producto.Id}", dto);
+                if (resp.Error) errores.Add($"{x.Producto.Nombre}: {resp.ObtenerError()}");
+                else cambiados++;
+            }
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            errores.Add("Se cortó la conexión. Actualizá el listado para ver qué quedó.");
+        }
+        finally
+        {
+            limpiandoNombres = false;
+        }
+
+        Mensaje = $"Se actualizaron {cambiados} nombres." +
+            (errores.Any() ? $" No se pudieron cambiar {errores.Count}: {string.Join(" | ", errores.Take(3))}" : "");
+
+        await CargarProductos();
     }
 
     private async Task CargarUsuarios()

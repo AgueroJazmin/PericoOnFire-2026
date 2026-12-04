@@ -16,7 +16,7 @@
     <div class="vp-panel">
         <h5 class="vp-titulo">Cargar productos</h5>
         <p class="vp-intro">
-            El nombre se arma solo con: <b>Tipo + Tamaño + Nombre</b> (o <b>Tipo + Nombre + Tamaño</b>, vos elegís el orden).
+            El nombre se arma con: <b>Nombre + Tamaño</b> (o <b>Tamaño + Nombre</b>, vos elegís el orden). El nombre de la subcategoría no se agrega solo: la carta ya la muestra.
         </p>
 
         <div class="vp-paso">
@@ -38,8 +38,8 @@
             </div>
 
             <div class="vp-tipo">
-                <label class="form-label">Tipo <small class="text-muted">(se completa con la subcategoría; corregilo o vaciá si tus nombres no lo llevan. Ej: Hamburguesa, Pizza, Lomito)</small></label>
-                <input class="form-control" placeholder="Ej: Hamburguesa" @bind="tipo" @bind:event="oninput" />
+                <label class="form-label">Palabra al inicio del nombre <small class="text-muted">(opcional; si la dejás vacía no se agrega nada. Ej: Hamburguesa)</small></label>
+                <input class="form-control" placeholder="Opcional. Ej: Hamburguesa" @bind="tipo" @bind:event="oninput" />
             </div>
         </div>
 
@@ -49,8 +49,8 @@
             <div class="vp-orden">
                 <label class="vp-mini">Orden del nombre</label>
                 <select class="form-select form-select-sm" value="@(tamanioPrimero ? "tamanio" : "nombre")" @onchange="CambiarOrden">
-                    <option value="tamanio">Tipo + Tamaño + Nombre (Hamburguesa Doble Cheddar)</option>
-                    <option value="nombre">Tipo + Nombre + Tamaño (Pizza Muzzarella 8 porciones)</option>
+                    <option value="tamanio">Tamaño + Nombre (Doble Cheddar)</option>
+                    <option value="nombre">Nombre + Tamaño (Muzzarella 8 porciones)</option>
                 </select>
                 <small class="vp-ejemplo">Así quedará: <b>@Ejemplo()</b></small>
             </div>
@@ -74,7 +74,7 @@
                 }
             </div>
             <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="AgregarVariante">+ Agregar tamaño</button>
-            <div><small class="text-muted">Si dejás el tamaño vacío, el producto se crea solo con su tipo y nombre (ej.: "Hamburguesa Gaucha").</small></div>
+            <div><small class="text-muted">Si dejás el tamaño vacío, el producto se crea solo con su nombre (ej.: "Gaucha").</small></div>
         </div>
 
         <div class="vp-paso">
@@ -401,24 +401,11 @@
         mensaje = "";
     }
 
-    // Al elegir la subcategoría se completa el tipo (Hamburguesas -> Hamburguesa); se puede corregir.
+    // La subcategoría no se agrega al nombre: la carta ya la muestra como encabezado.
     private void CambiarSubcategoria(ChangeEventArgs e)
     {
         idSubcategoria = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
-        var sub = Subcategorias.FirstOrDefault(s => s.Id == idSubcategoria);
-        tipo = sub == null ? "" : AutoTipo(sub.NombreSubcategoria);
         mensaje = "";
-    }
-
-    // Solo singulariza si es UNA palabra (Hamburguesas -> Hamburguesa). "Papas Fritas" queda igual.
-    private static string AutoTipo(string? nombreSubcategoria)
-    {
-        var texto = (nombreSubcategoria ?? "").Trim();
-        var unaPalabra = !texto.Contains(' ');
-        if (unaPalabra && texto.Length > 3 &&
-            (texto.EndsWith("as", StringComparison.OrdinalIgnoreCase) || texto.EndsWith("os", StringComparison.OrdinalIgnoreCase)))
-            texto = texto[..^1];
-        return texto;
     }
 
     private void AgregarVariante()
