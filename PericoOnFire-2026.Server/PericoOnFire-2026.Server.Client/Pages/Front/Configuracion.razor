@@ -454,7 +454,7 @@
                     </div>
 
                     <div class="promo-barra">
-                        <button class="btn btn-warning" type="button" @onclick="AbrirNuevaPromo">🏷️ Nueva promo</button>
+                        <button class="btn btn-warning" type="button" @onclick="AbrirNuevaPromo"> Nueva promo</button>
                         <small class="text-muted">
                             Una promo es un combo con precio fijo (ej.: 2 hamburguesas por $15.000).
                             Aparece en los menús de salón, Delivery y Take Away, en la categoría "Promos".
@@ -474,33 +474,74 @@
                             </div>
 
                             <div class="promo-paso">
-                                <label class="form-label">2. ¿Qué trae la promo?</label>
-                                <div class="promo-cabecera">
-                                    <span>Producto</span>
-                                    <span>Cantidad</span>
-                                </div>
-                                @foreach (var comp in promo.Componentes.ToList())
-                                {
-                                    <div class="promo-fila">
-                                        <select class="form-select" @bind="comp.IdProducto">
-                                            <option value="0">Elegí un producto…</option>
-                                            @foreach (var prod in ProductosParaPromo)
-                                            {
-                                                <option value="@prod.Id">@prod.Nombre ($ @prod.Precio.ToString("N0"))</option>
-                                            }
-                                        </select>
-                                        <input type="number" min="1" max="99" class="form-control promo-cant" placeholder="Cant." aria-label="Cantidad"
-                                               @bind="comp.Cantidad" @bind:event="oninput" />
-                                        <button type="button" class="btn btn-outline-danger" title="Quitar"
-                                                @onclick="() => promo.Componentes.Remove(comp)">
-                                            ✕
+                                <label class="form-label">2. ¿Qué trae la promo? <small class="text-muted">(buscá y tocá un producto para sumarlo)</small></label>
+
+                                <input class="form-control"
+                                       placeholder="Buscar producto…"
+                                       @bind="busquedaPromo" @bind:event="oninput" />
+
+                                <div class="promo-chips">
+                                    <button type="button" class="promo-chip @(idSubFiltroPromo == 0 ? "promo-chip-activo" : "")"
+                                            @onclick="() => idSubFiltroPromo = 0">
+                                        Todas
+                                    </button>
+                                    @foreach (var subPromo in SubcategoriasParaPromo)
+                                    {
+                                        var idSubPromo = subPromo.Id;
+                                        <button type="button" class="promo-chip @(idSubFiltroPromo == idSubPromo ? "promo-chip-activo" : "")"
+                                                @onclick="() => idSubFiltroPromo = (idSubFiltroPromo == idSubPromo ? 0 : idSubPromo)">
+                                            @subPromo.Nombre
                                         </button>
-                                    </div>
+                                    }
+                                </div>
+
+                                <div class="promo-lista">
+                                    @foreach (var prod in ProductosFiltradosPromo)
+                                    {
+                                        var idProdPromo = prod.Id;
+                                        var enPromo = promo.Componentes.FirstOrDefault(cp => cp.IdProducto == idProdPromo)?.Cantidad ?? 0;
+                                        <button type="button" class="promo-item" @onclick="() => AgregarComponentePromo(idProdPromo)">
+                                            <span class="promo-item-nombre">
+                                                @prod.Nombre
+                                                <small>@prod.NombreSubcategoria</small>
+                                            </span>
+                                            @if (enPromo > 0)
+                                            {
+                                                <span class="badge bg-warning text-dark">× @enPromo</span>
+                                            }
+                                            <span class="promo-item-precio">$ @prod.Precio.ToString("N0")</span>
+                                            <span class="promo-item-mas">+</span>
+                                        </button>
+                                    }
+                                    @if (!ProductosFiltradosPromo.Any())
+                                    {
+                                        <div class="promo-vacio">No hay productos que coincidan con la búsqueda.</div>
+                                    }
+                                </div>
+
+                                @if (!promo.Componentes.Any())
+                                {
+                                    <p class="text-muted promo-vacio-lleva">Todavía no sumaste ningún producto a la promo.</p>
                                 }
-                                <button type="button" class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => promo.Componentes.Add(new ComponentePromoDTO { Cantidad = 1 })">
-                                    + Agregar otro producto
-                                </button>
+                                else
+                                {
+                                    <div class="promo-cabecera">
+                                        <span>La promo lleva</span>
+                                        <span>Cantidad</span>
+                                    </div>
+                                    @foreach (var comp in promo.Componentes.ToList())
+                                    {
+                                        <div class="promo-fila">
+                                            <span class="promo-comp-nombre">@NombreComponentePromo(comp)</span>
+                                            <input type="number" min="1" max="99" class="form-control promo-cant" placeholder="Cant." aria-label="Cantidad"
+                                                   @bind="comp.Cantidad" @bind:event="oninput" />
+                                            <button type="button" class="btn btn-outline-danger" title="Quitar"
+                                                    @onclick="() => promo.Componentes.Remove(comp)">
+                                                ✕
+                                            </button>
+                                        </div>
+                                    }
+                                }
                             </div>
 
                             <div class="promo-paso">
@@ -1846,6 +1887,100 @@
         font-size: .9rem;
     }
 
+    .promo-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .35rem;
+        margin: .5rem 0;
+    }
+
+    .promo-chip {
+        padding: .15rem .7rem;
+        border: 1px solid #ced4da;
+        border-radius: 999px;
+        background: #fff;
+        color: #495057;
+        font-size: .85rem;
+    }
+
+        .promo-chip:hover {
+            background: #f1f3f5;
+        }
+
+    .promo-chip-activo,
+    .promo-chip-activo:hover {
+        border-color: #212529;
+        background: #212529;
+        color: #fff;
+    }
+
+    .promo-lista {
+        max-height: 240px;
+        overflow-y: auto;
+        margin-bottom: .75rem;
+        border: 1px solid #e3e6ea;
+        border-radius: 8px;
+        background: #fff;
+    }
+
+    .promo-item {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        width: 100%;
+        padding: .45rem .7rem;
+        border: 0;
+        border-bottom: 1px solid #f0f0f0;
+        background: transparent;
+        text-align: left;
+    }
+
+        .promo-item:hover {
+            background: #fff8e1;
+        }
+
+    .promo-item-nombre {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+        .promo-item-nombre small {
+            display: block;
+            color: #6c757d;
+            font-size: .75rem;
+        }
+
+    .promo-item-precio {
+        color: #495057;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .promo-item-mas {
+        color: #198754;
+        font-weight: 700;
+    }
+
+    .promo-vacio,
+    .promo-vacio-lleva {
+        padding: .6rem .7rem;
+        margin: 0;
+        color: #6c757d;
+        font-size: .9rem;
+    }
+
+    .promo-comp-nombre {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-weight: 600;
+    }
+
+    @@media (max-width: 576px) {
+        .promo-comp-nombre {
+            flex: 1 1 100%;
+        }
+    }
+
     .promo-botones {
         display: flex;
         gap: .5rem;
@@ -2303,6 +2438,51 @@
         .OrderBy(p => p.NombreCategoria)
         .ThenBy(p => p.Nombre);
 
+    // Selector de productos de la promo: buscador + filtro por subcategoría.
+    private string busquedaPromo = "";
+    private int idSubFiltroPromo;
+
+    private IEnumerable<(int Id, string Nombre)> SubcategoriasParaPromo => ProductosParaPromo
+        .GroupBy(p => p.IdSubcategoria)
+        .Select(g => (Id: g.Key, Nombre: g.First().NombreSubcategoria))
+        .OrderBy(x => x.Nombre);
+
+    private IEnumerable<ProductoListadoDTO> ProductosFiltradosPromo
+    {
+        get
+        {
+            var texto = NormalizarNombre(busquedaPromo);
+            return ProductosParaPromo
+                .Where(p => idSubFiltroPromo == 0 || p.IdSubcategoria == idSubFiltroPromo)
+                .Where(p => texto.Length == 0 ||
+                            NormalizarNombre(p.Nombre).Contains(texto) ||
+                            NormalizarNombre(p.NombreSubcategoria).Contains(texto))
+                .OrderBy(p => p.NombreSubcategoria)
+                .ThenBy(p => p.Nombre);
+        }
+    }
+
+    // Suma el producto a la promo; si ya estaba, le suma uno a la cantidad.
+    private void AgregarComponentePromo(int idProducto)
+    {
+        var existente = promo.Componentes.FirstOrDefault(c => c.IdProducto == idProducto);
+        if (existente != null)
+        {
+            if (existente.Cantidad < 99) existente.Cantidad++;
+        }
+        else
+        {
+            promo.Componentes.Add(new ComponentePromoDTO { IdProducto = idProducto, Cantidad = 1 });
+        }
+    }
+
+    private string NombreComponentePromo(ComponentePromoDTO comp)
+    {
+        var prod = productos.FirstOrDefault(p => p.Id == comp.IdProducto);
+        if (prod == null) return comp.NombreProducto;
+        return $"{prod.Nombre} ({prod.NombreSubcategoria})";
+    }
+
     private decimal PrecioSueltos => promo.Componentes.Sum(c =>
         (productos.FirstOrDefault(p => p.Id == c.IdProducto)?.Precio ?? 0m) * c.Cantidad);
 
@@ -2313,8 +2493,10 @@
         promo = new ProductoCrearDTO
         {
             SectorDestino = EnumSectorDestino.Cocina,
-            Componentes = new() { new ComponentePromoDTO { Cantidad = 1 } }
+            Componentes = new()
         };
+        busquedaPromo = "";
+        idSubFiltroPromo = 0;
         mostrandoFormPromo = true;
     }
 
@@ -2333,6 +2515,8 @@
                 .Select(c => new ComponentePromoDTO { IdProducto = c.IdProducto, NombreProducto = c.NombreProducto, Cantidad = c.Cantidad })
                 .ToList()
         };
+        busquedaPromo = "";
+        idSubFiltroPromo = 0;
         mostrandoFormPromo = true;
     }
 
@@ -2651,8 +2835,8 @@
         }
     }
 
-    // ---- Limpieza de nombres que quedaron con el nombre de la subcategoría adelante ----
-    // Ej.: en "Gaseosas y Saborizados", "Gaseosas y Saborizados Coca Cola 350 cc" pasa a "Coca Cola 350 cc".
+    //Limpieza de nombres que quedaron con el nombre de la subcategoría adelante
+    // Ejemplo en "Gaseosas y Saborizados", "Gaseosas y Saborizados Coca Cola 350 cc" pasa a "Coca Cola 350 cc".
     private bool limpiandoNombres;
 
     private static string[] PalabrasNombre(string? texto) =>
@@ -2663,7 +2847,7 @@
             .Replace('á', 'a').Replace('é', 'e').Replace('í', 'i').Replace('ó', 'o').Replace('ú', 'u').Replace('ü', 'u');
 
     // Devuelve el nombre sin el nombre de la subcategoría al inicio, o null si no empieza con él.
-    // También reconoce la forma en singular de una sola palabra (Hamburguesas -> Hamburguesa).
+    // También reconoce la forma en singular de una sola palabra (Hamburguesas o Hamburguesa).
     private static string? NombreSinSubcategoria(ProductoListadoDTO p)
     {
         var palabras = PalabrasNombre(p.Nombre);

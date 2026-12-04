@@ -380,11 +380,8 @@
     private string tipo = "";
     private bool actualizarExistentes = true;
 
-    // true  -> Tipo + Tamaño + Nombre   (Hamburguesa Doble Cheddar)
-    // false -> Tipo + Nombre + Tamaño   (Pizza Muzzarella 8 porciones)
     private bool tamanioPrimero = true;
 
-    // Una columna por tamaño, una fila por producto; precios[fila][columna] (null = no se carga).
     private List<string> tamanios = new() { "", "", "" };
     private List<string> sabores = new() { "" };
     private List<List<decimal?>> precios = new() { new() { null, null, null } };
@@ -401,7 +398,6 @@
         mensaje = "";
     }
 
-    // La subcategoría no se agrega al nombre: la carta ya la muestra como encabezado.
     private void CambiarSubcategoria(ChangeEventArgs e)
     {
         idSubcategoria = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
