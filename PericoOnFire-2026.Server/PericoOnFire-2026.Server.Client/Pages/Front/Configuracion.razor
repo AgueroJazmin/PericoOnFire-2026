@@ -335,6 +335,19 @@
                                         <i class="bi bi-eraser"></i> Quitar "@grupo.First().NombreSubcategoria" de @conPrefijo nombres
                                     </button>
                                 }
+
+                                @{
+                                    var cantRepetidos = ContarRepetidosSubcategoria(idSub);
+                                }
+                                @if (cantRepetidos > 0)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                            title="Elimina los productos repetidos (mismas palabras, aunque cambie el orden) y deja uno"
+                                            disabled="@limpiandoRepetidos"
+                                            @onclick="() => QuitarRepetidosSubcategoria(idSub)">
+                                        <i class="bi bi-files"></i> Quitar @cantRepetidos repetidos
+                                    </button>
+                                }
                             </div>
 
                             @if (abierto)
@@ -1328,6 +1341,7 @@
 
     .grupo-prod-cab {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: .5rem;
         padding: .35rem .6rem;
@@ -2846,6 +2860,96 @@
     //Limpieza de nombres que quedaron con el nombre de la subcategoría adelante
     // Ejemplo en "Gaseosas y Saborizados", "Gaseosas y Saborizados Coca Cola 350 cc" pasa a "Coca Cola 350 cc".
     private bool limpiandoNombres;
+
+    // ---- Productos repetidos ----
+    // Mismas palabras = mismo producto, sin importar el orden, las tildes ni la puntuación
+    // (por ejemplo "Doble Cheddar" y "Cheddar doble").
+    private bool limpiandoRepetidos;
+
+    // Palabras de relleno que no distinguen un producto de otro ("de Pollo" = "Pollo").
+    private static readonly HashSet<string> PalabrasRellenoNombre = new()
+    {
+        "de", "del", "la", "el", "los", "las", "con", "y", "e", "a", "al", "en", "un", "una", "o"
+    };
+
+    private static string ClaveNombreProducto(string? nombre)
+    {
+        var limpio = new string(NormalizarNombre(nombre).Select(ch => char.IsLetterOrDigit(ch) ? ch : ' ').ToArray());
+        var palabras = PalabrasNombre(limpio)
+            .Where(w => !PalabrasRellenoNombre.Contains(w))
+            .OrderBy(w => w, StringComparer.Ordinal);
+        return string.Join(" ", palabras);
+    }
+
+    // Grupos de productos repetidos de una subcategoría; en cada grupo el primero es el que se conserva
+    // (prefiere uno activo y, entre iguales, el más viejo).
+    private List<List<ProductoListadoDTO>> GruposRepetidos(int idSubcategoria) =>
+        productos
+            .Where(p => p.IdSubcategoria == idSubcategoria && !p.Componentes.Any())
+            .GroupBy(p => ClaveNombreProducto(p.Nombre))
+            .Where(g => g.Key.Length > 0 && g.Count() > 1)
+            .Select(g => g.OrderByDescending(p => p.Activo).ThenBy(p => p.Id).ToList())
+            .ToList();
+
+    private int ContarRepetidosSubcategoria(int idSubcategoria) =>
+        GruposRepetidos(idSubcategoria).Sum(g => g.Count - 1);
+
+    private async Task QuitarRepetidosSubcategoria(int idSubcategoria)
+    {
+        if (limpiandoRepetidos) return;
+
+        var grupos = GruposRepetidos(idSubcategoria);
+        if (!grupos.Any()) return;
+
+        // Si las copias tienen distinto precio no se sabe cuál es la buena: esas quedan para revisar a mano.
+        var seguros = grupos.Where(g => g.Select(p => p.Precio).Distinct().Count() == 1).ToList();
+        var aMano = grupos.Where(g => g.Select(p => p.Precio).Distinct().Count() > 1).ToList();
+        var nombreSub = grupos.First()[0].NombreSubcategoria;
+        var textoAMano = aMano.Any()
+            ? $" Con precios distintos (revisalos a mano): {string.Join(" | ", aMano.Take(5).Select(g => string.Join(" / ", g.Select(p => $"{p.Nombre} ${p.Precio:N0}"))))}."
+            : "";
+
+        var sobran = seguros.Sum(g => g.Count - 1);
+        if (sobran == 0)
+        {
+            Mensaje = $"Los repetidos de {nombreSub} tienen precios distintos, así que no los toqué." + textoAMano;
+            return;
+        }
+
+        var ejemplo = seguros.First();
+        if (!await confirmacionGeneral!.PreguntarAsync(
+                $"Se van a eliminar {sobran} productos repetidos de {nombreSub}; de cada grupo queda uno " +
+                $"(por ejemplo de \"{ejemplo[0].Nombre}\" y \"{ejemplo[1].Nombre}\" queda \"{ejemplo[0].Nombre}\"). ¿Continuar?"))
+            return;
+
+        limpiandoRepetidos = true;
+        var eliminados = 0;
+        var errores = new List<string>();
+
+        try
+        {
+            foreach (var grupo in seguros)
+                foreach (var p in grupo.Skip(1))
+                {
+                    var resp = await http.Delete($"api/Producto/{p.Id}");
+                    if (resp.Error) errores.Add($"{p.Nombre}: {resp.ObtenerError()}");
+                    else eliminados++;
+                }
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            errores.Add("Se cortó la conexión. Actualizá el listado para ver qué quedó.");
+        }
+        finally
+        {
+            limpiandoRepetidos = false;
+        }
+
+        Mensaje = $"Se eliminaron {eliminados} repetidos de {nombreSub}." + textoAMano +
+            (errores.Any() ? $" No se pudieron eliminar {errores.Count}: {string.Join(" | ", errores.Take(3))}" : "");
+
+        await CargarProductos();
+    }
 
     private static string[] PalabrasNombre(string? texto) =>
         (texto ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
