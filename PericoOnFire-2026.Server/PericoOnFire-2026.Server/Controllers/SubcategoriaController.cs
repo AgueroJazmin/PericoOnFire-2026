@@ -105,8 +105,20 @@ namespace PericoOnFire_2026.Server.Controllers
         [HttpDelete("{id:int}")]
         public async Task<ActionResult> Delete(int id)
         {
-            var tieneProductos = await context.Productos
-                .AnyAsync(p => p.IdSubcategoria == id && p.EstadoRegistro != EnumEstadoRegistro.borrado);
+            var productosActivos = context.Productos
+                .Where(p => p.IdSubcategoria == id && p.EstadoRegistro != EnumEstadoRegistro.borrado);
+
+            // Las promos son productos que viven en la subcategoría "Promos": se avisa distinto
+            // para que se sepa que se eliminan desde la sección Promos.
+            var tienePromos = await productosActivos.AnyAsync(p => p.ComponentesPromo.Any());
+            if (tienePromos)
+                return Conflict(new
+                {
+                    error = "No se puede eliminar la subcategoría porque todavía tiene promos cargadas. " +
+                            "Eliminá esas promos desde la sección Promos primero."
+                });
+
+            var tieneProductos = await productosActivos.AnyAsync();
             if (tieneProductos)
                 return Conflict(new
                 {

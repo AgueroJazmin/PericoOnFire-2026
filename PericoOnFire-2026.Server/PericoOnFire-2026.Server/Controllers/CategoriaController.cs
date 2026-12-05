@@ -92,11 +92,19 @@ namespace PericoOnFire_2026.Server.Controllers
             var tieneSubcategorias = await context.Subcategorias
                 .AnyAsync(s => s.IdCategoria == id && s.EstadoRegistro != EnumEstadoRegistro.borrado);
             if (tieneSubcategorias)
+            {
+                var esPromos = await context.Categorias
+                    .AnyAsync(c => c.Id == id && c.NombreCategoria.ToLower() == "promos");
+
                 return Conflict(new
                 {
-                    error = "No se puede eliminar la categoría porque todavía tiene subcategorías. " +
-                            "Eliminá esas subcategorías primero."
+                    error = esPromos
+                        ? "No se puede eliminar la categoría Promos porque todavía tiene su subcategoría. " +
+                          "Primero eliminá las promos desde la sección Promos, después la subcategoría Promos y por último esta categoría."
+                        : "No se puede eliminar la categoría porque todavía tiene subcategorías. " +
+                          "Eliminá esas subcategorías primero."
                 });
+            }
 
             try
             {
