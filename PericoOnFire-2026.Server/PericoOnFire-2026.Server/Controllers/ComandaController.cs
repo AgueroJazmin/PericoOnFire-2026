@@ -486,15 +486,31 @@ namespace PericoOnFire_2026.Server.Controllers
         }
 
         // Permite cargar o cambiar el horario deseado (retiro en Take Away, entrega en
-        // Delivery) de una comanda que ya está abierta, sin tener que tocar el resto del pedido.
+        // Delivery) mientras el pedido siga en curso, sin importar si ya pasó a caja
+        // o si ya se cobró. Solo se bloquea si está cancelado o ya fue entregado.
         [HttpPut("{id:int}/HoraDeseada")]
         public async Task<ActionResult> ActualizarHoraDeseada(int id, ActualizarHoraDeseadaDTO dto)
         {
-            var comanda = await context.Comandas.FindAsync(id);
+            var comanda = await context.Comandas
+                .Include(c => c.Pedidos)
+                .FirstOrDefaultAsync(c => c.Id == id);
             if (comanda == null) return NotFound();
 
-            if (comanda.Estado != EnumEstadoComanda.Abierta)
-                return Conflict("Solo se puede cambiar el horario de una comanda abierta.");
+            if (comanda.TipoServicio != EnumTipoServicio.TakeAway &&
+                comanda.TipoServicio != EnumTipoServicio.Delivery)
+                return Conflict("Solo los pedidos de Take Away o Delivery tienen horario.");
+
+            if (comanda.Estado == EnumEstadoComanda.Cancelada)
+                return Conflict("No se puede cambiar el horario de un pedido cancelado.");
+
+            var pedidosActivos = comanda.Pedidos
+                .Where(p => p.Estado != EnumEstadoPedido.Cancelado)
+                .ToList();
+
+            if (pedidosActivos.Any() &&
+                pedidosActivos.All(p => p.Estado == EnumEstadoPedido.Entregado))
+                return Conflict("El pedido ya fue entregado, no se puede cambiar el horario.");
+
             comanda.HoraDeseada = dto.HoraDeseada;
             await context.SaveChangesAsync();
 

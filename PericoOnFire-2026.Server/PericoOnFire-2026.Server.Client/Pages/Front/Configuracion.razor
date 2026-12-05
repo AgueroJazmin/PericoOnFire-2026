@@ -303,7 +303,7 @@
                         <h3>Productos</h3>
                     </div>
 
-                    <PericoOnFire_2026.Server.Client.Shared.VariantesProducto Subcategorias="subcategorias" Productos="productos" OnGuardado="CargarProductos" />
+                    <PericoOnFire_2026.Server.Client.Shared.VariantesProducto Subcategorias="SubcategoriasParaProductos" Productos="productos" OnGuardado="CargarProductos" />
 
                     <input class="form-control mt-3"
                            placeholder="Buscar producto, categoría o subcategoría..."
@@ -373,7 +373,7 @@
                                                         @if (editandoProductoId == p.Id)
                                                         {
                                                             <select class="form-select form-select-sm" @bind="editandoProducto.IdSubcategoria">
-                                                                @foreach (var sub in subcategorias)
+                                                                @foreach (var sub in SubcategoriasParaProductos)
                                                                 {
                                                                     <option value="@sub.Id">@sub.NombreSubcategoria</option>
                                                                 }
@@ -2165,6 +2165,14 @@
 
     private List<CategoriaListadoDTO> categorias = new();
     private List<SubcategoriaListadoDTO> subcategorias = new();
+
+    // La categoría "Promos" se crea sola y solo guarda promos (se administran en la sección Promos).
+    // Por eso no se ofrece al cargar o editar productos comunes.
+    private static bool EsSubcategoriaPromos(SubcategoriaListadoDTO s) =>
+        string.Equals((s.NombreCategoria ?? "").Trim(), "Promos", StringComparison.OrdinalIgnoreCase);
+
+    private List<SubcategoriaListadoDTO> SubcategoriasParaProductos =>
+        subcategorias.Where(s => !EsSubcategoriaPromos(s)).ToList();
     private List<ProductoListadoDTO> productos = new();
     private List<UsuarioListadoDTO> usuarios = new();
 

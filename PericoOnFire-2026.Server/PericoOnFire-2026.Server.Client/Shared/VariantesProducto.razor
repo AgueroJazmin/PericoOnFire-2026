@@ -158,7 +158,10 @@
 
         @if (!string.IsNullOrWhiteSpace(mensaje))
         {
-            <div class="alert @(mensajeError ? "alert-warning" : "alert-success") mt-2">@mensaje</div>
+            <div class="alert @(mensajeError ? "alert-warning" : "alert-success") alert-dismissible mt-2" role="alert">
+                @mensaje
+                <button type="button" class="btn-close" aria-label="Cerrar" @onclick="CerrarMensaje"></button>
+            </div>
         }
 
         <div class="vp-botones">
@@ -392,6 +395,8 @@
         mensaje = "";
     }
 
+    private void CerrarMensaje() => mensaje = "";
+
     private void CambiarOrden(ChangeEventArgs e)
     {
         tamanioPrimero = e.Value?.ToString() != "nombre";
@@ -400,8 +405,28 @@
 
     private void CambiarSubcategoria(ChangeEventArgs e)
     {
-        idSubcategoria = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        var nuevoId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+
+        // Si ya había una subcategoría elegida y se cambia a otra, se limpia todo lo de la anterior
+        // (tamaños, productos, precios y la palabra inicial) para que "Traer lo ya cargado" arranque
+        // de cero. La primera vez que se elige una subcategoría no se borra nada, por si el usuario
+        // ya había escrito los tamaños antes de elegirla.
+        var cambioDeSubcategoria = idSubcategoria != 0 && nuevoId != idSubcategoria;
+
+        idSubcategoria = nuevoId;
         mensaje = "";
+
+        if (cambioDeSubcategoria) LimpiarFormulario();
+    }
+
+    // Deja la grilla como cuando se abre el panel por primera vez.
+    private void LimpiarFormulario()
+    {
+        tipo = "";
+        tamanioPrimero = true;
+        tamanios = new List<string> { "", "", "" };
+        sabores = new List<string> { "" };
+        precios = new List<List<decimal?>> { new() { null, null, null } };
     }
 
     private void AgregarVariante()
@@ -458,7 +483,8 @@
     private string EtiquetaVariante(int columna)
     {
         var texto = (tamanios[columna] ?? "").Trim();
-        return texto.Length > 0 ? texto : $"Tamaño {columna + 1}";
+        if (texto.Length > 0) return texto;
+        return tamanios.Any(t => !string.IsNullOrWhiteSpace(t)) ? "Sin tamaño" : $"Tamaño {columna + 1}";
     }
 
     private string Armar(string? nombre, string? tamanio)
@@ -544,7 +570,118 @@
         return -1;
     }
 
+    // Cuando no hay tamaños definidos: el nombre completo del producto (sacando la palabra del
+    // campo "Tipo" si hay una) es el nombre de la fila, y el precio va en la primera columna.
+    private (int Columna, string Base)? SepararSinTamanio(string nombreProducto)
+    {
+        var palabras = Palabras(nombreProducto);
+        var palabrasTipo = Palabras(tipo);
+        if (palabras.Length <= palabrasTipo.Length) return null;
+
+        var okTipo = palabrasTipo.Select((w, i) => Normalizar(w) == Normalizar(palabras[i])).All(x => x);
+        if (!okTipo) return null;
+
+        return (0, string.Join(" ", palabras.Skip(palabrasTipo.Length)));
+    }
+
+    // Palabras que suelen indicar un tamaño o una medida (además de cualquier texto con números).
+    private static readonly HashSet<string> PalabrasDeTamanio = new()
+    {
+        "simple", "doble", "triple", "cuadruple", "chico", "chica", "chicos", "chicas", "mediano", "mediana",
+        "grande", "grandes", "individual", "familiar", "personal", "jumbo", "mini", "extra",
+        "porcion", "porciones", "xl", "xxl", "litro", "litros", "ml", "cc", "gr", "kg"
+    };
+
+    // Un tamaño es corto (1 o 2 palabras) y es un número ("500", "4 Porciones", "1.5 Lts") o lleva
+    // una palabra de tamaño ("Doble", "Grande", "Familiar"). Un texto como "de Pollo 1" NO es un tamaño.
+    private static bool PareceTamanio(string texto)
+    {
+        var palabras = Normalizar(texto).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (palabras.Length == 0 || palabras.Length > 2) return false;
+        if (char.IsDigit(palabras[0][0])) return true;
+        return palabras.Any(PalabrasDeTamanio.Contains);
+    }
+
+    // Cuando no hay tamaños definidos, los deduce de los nombres ya cargados de la subcategoría.
+    // Un tamaño es una palabra (o hasta 3) que se repite al inicio o al final del nombre en varios
+    // productos (ej.: Simple / Doble / Triple, o 4 Porciones / 8 Porciones).
+    //
+    // Como "Muzarella 4 Porciones" se puede leer de dos maneras (columnas = variedades o columnas =
+    // tamaños), se prueba cada opción y se elige la que mejor separa los PRECIOS: el tamaño es lo que
+    // más cambia el precio (4 porciones vs 8 porciones), mientras que dentro del mismo tamaño los
+    // precios se parecen. Además, solo se acepta si los textos parecen tamaños (números, "doble", "porciones"…).
+    private (List<string> Tamanios, bool TamanioPrimero, bool HayHuerfanos)? DetectarTamanios(List<ProductoListadoDTO> candidatos)
+    {
+        const int MaximoTamanios = 6;
+
+        var palabrasTipo = Palabras(tipo);
+        var items = new List<(string[] Palabras, decimal Precio)>();
+        foreach (var p in candidatos)
+        {
+            var w = Palabras(p.Nombre);
+            if (w.Length <= palabrasTipo.Length) continue;
+            if (!palabrasTipo.Select((x, i) => Normalizar(x) == Normalizar(w[i])).All(x => x)) continue;
+            items.Add((w.Skip(palabrasTipo.Length).ToArray(), p.Precio));
+        }
+        if (items.Count < 2) return null;
+
+        (List<string> Tams, bool Primero, int Cubiertos, double Puntaje)? mejor = null;
+        foreach (var primero in new[] { tamanioPrimero, !tamanioPrimero })
+        {
+            for (var largo = 1; largo <= 2; largo++)
+            {
+                IEnumerable<string> Pedazo(string[] w) => primero ? w.Take(largo) : w.TakeLast(largo);
+
+                var grupos = items
+                    .Where(i => i.Palabras.Length > largo)
+                    .GroupBy(i => Normalizar(string.Join(" ", Pedazo(i.Palabras))))
+                    .Where(g => g.Count() >= 2)
+                    .ToList();
+
+                // Hacen falta al menos dos tamaños distintos (y no una cantidad exagerada de columnas)
+                // que expliquen al menos la mitad de los productos.
+                if (grupos.Count < 2 || grupos.Count > MaximoTamanios) continue;
+                var cubiertos = grupos.Sum(g => g.Count());
+                if (cubiertos * 2 < items.Count) continue;
+
+                // Qué parte de la variación de precios explica esta división (0 a 1).
+                var valores = grupos.SelectMany(g => g.Select(i => (double)i.Precio)).ToList();
+                var promedio = valores.Average();
+                var sumaTotal = valores.Sum(x => (x - promedio) * (x - promedio));
+                var sumaEntre = grupos.Sum(g =>
+                {
+                    var m = g.Average(i => (double)i.Precio);
+                    return g.Count() * (m - promedio) * (m - promedio);
+                });
+                var explicaPrecios = sumaTotal > 0 ? sumaEntre / sumaTotal : 0;
+
+                // Todos los textos tienen que parecer tamaños (4 Porciones, Doble, 500…). Si no, no se
+                // detecta nada y los productos se traen tal cual están cargados, uno por fila.
+                var textos = grupos.Select(g => string.Join(" ", Pedazo(g.First().Palabras))).ToList();
+                if (!textos.All(PareceTamanio)) continue;
+
+                var puntaje = explicaPrecios;
+
+                // Solo gana si supera claramente: ante un empate se queda con el orden elegido y el texto más corto.
+                if (mejor == null || puntaje > mejor.Value.Puntaje + 1e-9)
+                {
+                    var tams = grupos
+                        .OrderBy(g => g.Average(i => i.Precio))
+                        .Select(g => string.Join(" ", Pedazo(g.First().Palabras)))
+                        .ToList();
+                    mejor = (tams, primero, cubiertos, puntaje);
+                }
+            }
+        }
+
+        if (mejor == null) return null;
+        return (mejor.Value.Tams, mejor.Value.Primero, items.Count > mejor.Value.Cubiertos);
+    }
+
     // Trae a la grilla los productos ya cargados de la subcategoría elegida, con sus precios actuales.
+    // Funciona de dos maneras:
+    //  - Con tamaños definidos: ubica cada producto en la columna de su tamaño (ej. Simple, Doble).
+    //  - Sin tamaños: trae todos los productos de la subcategoría (ej. Pizzas), uno por fila.
     private void TraerProductos()
     {
         mensajeError = true;
@@ -554,11 +691,8 @@
             mensaje = "Elegí primero la subcategoría.";
             return;
         }
-        if (tamanios.All(t => string.IsNullOrWhiteSpace(t)))
-        {
-            mensaje = "Definí primero los tamaños (por ejemplo Simple, Doble, Triple) y después tocá \"Traer lo ya cargado\".";
-            return;
-        }
+
+        var sinTamanios = tamanios.All(t => string.IsNullOrWhiteSpace(t));
 
         var candidatos = Productos.Where(p => p.IdSubcategoria == idSubcategoria && !p.Componentes.Any()).ToList();
         if (!candidatos.Any())
@@ -567,12 +701,34 @@
             return;
         }
 
+        // Sin tamaños definidos y sin precios cargados en la grilla: se deducen los tamaños de los
+        // nombres ya cargados y se arman las columnas, para traer todo con sus precios.
+        string? tamaniosDetectados = null;
+        var grillaSinPrecios = precios.All(filaPrecios => filaPrecios.All(x => x == null));
+        if (sinTamanios && grillaSinPrecios)
+        {
+            var detectado = DetectarTamanios(candidatos);
+            if (detectado != null)
+            {
+                tamanioPrimero = detectado.Value.TamanioPrimero;
+                tamanios = detectado.Value.Tamanios.ToList();
+                if (detectado.Value.HayHuerfanos) tamanios.Add("");
+                precios = sabores
+                    .Select(_ => Enumerable.Repeat<decimal?>(null, tamanios.Count).ToList())
+                    .ToList();
+                tamaniosDetectados = string.Join(", ", detectado.Value.Tamanios);
+                sinTamanios = false;
+            }
+        }
+
         var cargados = 0;
         var sinUbicar = new List<string>();
 
         foreach (var p in candidatos)
         {
-            var separado = SepararNombre(p.Nombre, true);
+            var separado = sinTamanios
+                ? SepararSinTamanio(p.Nombre)
+                : SepararNombre(p.Nombre, true);
             if (separado == null)
             {
                 sinUbicar.Add(p.Nombre);
@@ -600,6 +756,14 @@
 
         if (cargados == 0)
         {
+            if (sinTamanios)
+            {
+                mensaje = !string.IsNullOrWhiteSpace(tipo)
+                    ? $"No pude traer ningún producto: ninguno empieza con la palabra \"{tipo.Trim()}\". Vaciá el campo de la palabra inicial y volvé a probar."
+                    : "No pude traer ningún producto de esa subcategoría.";
+                return;
+            }
+
             var ayuda = !string.IsNullOrWhiteSpace(tipo) && candidatos.Any(p => SepararNombre(p.Nombre, false) != null)
                 ? $" Parece que esos nombres no llevan la palabra \"{tipo.Trim()}\": vaciá el campo Tipo y volvé a probar."
                 : " Revisá que los tamaños y el orden del nombre coincidan con cómo están escritos hoy.";
@@ -607,7 +771,17 @@
             return;
         }
 
+        if (sinTamanios)
+        {
+            mensaje = $"Se trajeron {cargados} productos de la subcategoría." +
+                (sinUbicar.Any()
+                    ? $" {sinUbicar.Count} no empiezan con la palabra \"{tipo.Trim()}\" (ej.: {string.Join(", ", sinUbicar.Take(3))}). Vaciá ese campo si querés traerlos también."
+                    : "");
+            return;
+        }
+
         mensaje = $"Se trajeron {cargados} productos." +
+            (tamaniosDetectados != null ? $" Tamaños detectados: {tamaniosDetectados}." : "") +
             (sinUbicar.Any()
                 ? $" {sinUbicar.Count} no coinciden con los tamaños definidos (ej.: {string.Join(", ", sinUbicar.Take(3))}). Agregá ese tamaño como columna y volvé a tocar."
                 : "");

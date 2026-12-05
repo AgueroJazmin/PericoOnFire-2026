@@ -125,21 +125,43 @@
                                             {
                                                 <div class="editor-horario">
                                                     <label>@(cuenta.TipoServicio == EnumTipoServicio.Delivery ? "Horario de entrega" : "Horario de retiro")</label>
-                                                    <input type="time" value="@horaEditando"
-                                                           @oninput="e => horaEditando = e.Value?.ToString() ?? string.Empty" />
-                                                    <div class="editor-horario-acciones">
-                                                        <button class="btn-cancelar-observacion" @onclick="CancelarEdicionHorario">Cancelar</button>
-                                                        <button class="btn-guardar-observacion" @onclick="() => GuardarHoraDeseada(cuenta)">Guardar</button>
-                                                    </div>
+                                                    <input type="time" class="input-horario" value="@horaEditando"
+                                                           @onchange="e => { horaEditando = e.Value?.ToString() ?? string.Empty; horarioPasadoPendiente = false; }" />
+                                                    @if (!string.IsNullOrWhiteSpace(errorHorario) && editandoHorarioId == cuenta.IdComanda)
+                                                    {
+                                                        <div class="alert alert-danger py-1 px-2 mt-1 mb-1 small">@errorHorario</div>
+                                                    }
+                                                    @if (horarioPasadoPendiente)
+                                                    {
+                                                        <div class="aviso-horario-pasado">
+                                                            <div class="aviso-horario-pasado-texto">
+                                                                ⚠ Las <strong>@horaEditando</strong> ya pasaron (ahora son las @DateTime.Now.ToString("HH:mm")). ¿Qué querés hacer?
+                                                            </div>
+                                                            <div class="aviso-horario-pasado-opciones">
+                                                                <button type="button" class="btn-horario btn-horario-guardar" @onclick="CorregirHorario">Modificar horario</button>
+                                                                <button type="button" class="btn-horario btn-horario-neutro" @onclick="() => QuitarHorarioDesdeAviso(cuenta)">Quitar horario</button>
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                    else
+                                                    {
+                                                        <div class="editor-horario-acciones">
+                                                            <button type="button" class="btn-horario btn-horario-cancelar" @onclick="CancelarEdicionHorario">Cancelar</button>
+                                                            <button type="button" class="btn-horario btn-horario-guardar" @onclick="() => GuardarHoraDeseada(cuenta)">✓ Guardar</button>
+                                                        </div>
+                                                    }
                                                 </div>
                                             }
                                             else
                                             {
-                                                <div class="cuenta-card-info @ClaseHorarioProximo(cuenta)">
+                                                <div class="cuenta-card-info fila-horario @ClaseHorarioProximo(cuenta)">
                                                     🕒 @(cuenta.HoraDeseada.HasValue
-                                                                                                                                                                                                                            ? $"Para las {cuenta.HoraDeseada.Value.ToLocalTime():HH:mm}"
-                                                                                                                                                                                                                            : "Sin horario indicado")
-                                                    <button class="btn-editar-horario" @onclick="() => EditarHoraDeseada(cuenta)">✎ editar</button>
+                                                                                                                                                                                                                                                                                ? $"Para las {cuenta.HoraDeseada.Value.ToLocalTime():HH:mm}"
+                                                                                                                                                                                                                                                                                : "Sin horario indicado")
+                                                    @if (PuedeEditarHorario(cuenta))
+                                                    {
+                                                        <button type="button" class="btn-editar-horario" @onclick="() => EditarHoraDeseada(cuenta)">✎ Editar</button>
+                                                    }
                                                 </div>
                                             }
 
@@ -1129,36 +1151,147 @@
             font-weight: 700;
         }
 
-    .btn-editar-horario {
-        border: none;
-        background: none;
-        color: #0d6efd;
-        font-size: 0.78rem;
-        cursor: pointer;
-        margin-left: 0.35rem;
-        padding: 0;
+    .fila-horario {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.4rem;
     }
 
+    .btn-editar-horario {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.2rem;
+        padding: 0.15rem 0.6rem;
+        border: 1px solid #b6d4fe;
+        border-radius: 999px;
+        background: #eef5ff;
+        color: #0d6efd;
+        font-size: 0.75rem;
+        font-weight: 600;
+        line-height: 1.4;
+        cursor: pointer;
+        transition: background .15s, border-color .15s;
+    }
+
+        .btn-editar-horario:hover {
+            background: #dbeaff;
+            border-color: #8bbcfd;
+        }
+
     .editor-horario {
-        margin: 0.3rem 0;
-        padding: 0.4rem 0.5rem;
-        background: #fff;
-        border: 1px solid #ccc;
-        border-radius: 5px;
+        margin: 0.4rem 0;
+        padding: 0.65rem 0.75rem;
+        background: #f4f8ff;
+        border: 1px solid #cfe0fb;
+        border-radius: 8px;
     }
 
         .editor-horario label {
             display: block;
-            font-size: 0.78rem;
-            color: #555;
-            margin-bottom: 0.2rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: .02em;
+            text-transform: uppercase;
+            color: #4a5b78;
+            margin-bottom: 0.35rem;
+        }
+
+    .input-horario {
+        display: block;
+        width: 100%;
+        padding: 0.5rem 0.6rem;
+        border: 1px solid #b8c7de;
+        border-radius: 6px;
+        background: #fff;
+        color: #1f2a3d;
+        font-size: 1.15rem;
+        font-weight: 600;
+        text-align: center;
+        font-family: inherit;
+    }
+
+        .input-horario:focus {
+            outline: none;
+            border-color: #1687e8;
+            box-shadow: 0 0 0 3px rgba(22, 135, 232, .2);
         }
 
     .editor-horario-acciones {
         display: flex;
-        gap: 0.4rem;
-        margin-top: 0.35rem;
+        gap: 0.5rem;
+        margin-top: 0.6rem;
     }
+
+    .btn-horario {
+        flex: 1;
+        padding: 0.45rem 0.6rem;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background .15s, border-color .15s, transform .05s;
+    }
+
+        .btn-horario:active {
+            transform: translateY(1px);
+        }
+
+    .btn-horario-cancelar {
+        border: 1px solid #c4ccd8;
+        background: #fff;
+        color: #4a5568;
+    }
+
+        .btn-horario-cancelar:hover {
+            background: #eef1f5;
+        }
+
+    .btn-horario-guardar {
+        border: 1px solid #1687e8;
+        background: #1687e8;
+        color: #fff;
+    }
+
+        .btn-horario-guardar:hover {
+            background: #0f6fc4;
+            border-color: #0f6fc4;
+        }
+
+    .aviso-horario-pasado {
+        margin-top: 0.6rem;
+        padding: 0.55rem 0.65rem;
+        background: #fff8e6;
+        border: 1px solid #f5d98b;
+        border-radius: 6px;
+    }
+
+    .aviso-horario-pasado-texto {
+        font-size: 0.82rem;
+        color: #7a5600;
+        margin-bottom: 0.5rem;
+    }
+
+    .aviso-horario-pasado-opciones {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+
+        .aviso-horario-pasado-opciones .btn-horario {
+            flex: none;
+            width: 100%;
+        }
+
+    .btn-horario-neutro {
+        border: 1px solid #1687e8;
+        background: #fff;
+        color: #1687e8;
+    }
+
+        .btn-horario-neutro:hover {
+            background: #eef5ff;
+        }
 
     .ayuda-horario {
         display: block;
@@ -1197,7 +1330,7 @@
     }
 
     /* Todo lo de acá abajo es una copia fiel del modal de Mesas.razor para que
-                el "Agregar productos" se sienta igual en las dos pantallas*/
+                    el "Agregar productos" se sienta igual en las dos pantallas*/
 
     .btn-cerrar {
         border: none;
@@ -1638,7 +1771,7 @@
     }
 
     /* tablet y menos: el modal se apila (subcategorías > productos > pedido) y crece con su contenido;
-                   solo la lista de productos tiene scroll propio */
+                       solo la lista de productos tiene scroll propio */
     @@media (max-width: 900px) {
         .modal-pedido {
             width: 100%;
@@ -2458,7 +2591,7 @@
     }
 
     /* Diseño de caja compacta: sin scroll general en escritorio.
-               Solo la lista del menú y, si excede, el detalle del carrito desplazan contenido. */
+                   Solo la lista del menú y, si excede, el detalle del carrito desplazan contenido. */
     @@media (min-width: 901px) {
         .pedido-modal-fondo {
             padding: .4rem;
@@ -2749,7 +2882,7 @@
         }
     }
     /* Ventana de medio monitor (WhatsApp al lado):
-               contenido compacto, menú siempre visible, carrito desplegable. */
+                   contenido compacto, menú siempre visible, carrito desplegable. */
     .carrito-compacto-toggle {
         display: none;
     }
@@ -3315,7 +3448,7 @@
         min-height: 36px;
     }
     /* Categorías debajo del cliente; en ventanas estrechas Delivery usa solo
-               referencia + horario, y Take Away mantiene teléfono y horario en una fila. */
+                   referencia + horario, y Take Away mantiene teléfono y horario en una fila. */
     .pedido-modal-ventana .cliente-campos-secundarios {
         display: grid;
         grid-template-columns: repeat(2,minmax(0,1fr));
@@ -3542,6 +3675,8 @@
     //Para editar el horario deseado de un pedido ya creado, es solo para administracion/barra, no para delivery
     private int? editandoHorarioId;
     private string horaEditando = "";
+    private string? errorHorario;
+    private bool horarioPasadoPendiente;
 
     // Seguimiento (Administracion/Barra)
     private List<PedidoParaLlevarDTO> takeAways = new();
@@ -3734,31 +3869,90 @@
             ? "hora-proxima"
             : "";
 
+    // El horario se puede editar mientras el pedido siga en curso (aunque ya esté en caja o pagado),
+    // salvo que esté cancelado o ya entregado.
+    private bool PuedeEditarHorario(PedidoParaLlevarDTO cuenta) =>
+        cuenta.EstadoComanda != EnumEstadoComanda.Cancelada && !cuenta.TodoEntregado;
+
     private void EditarHoraDeseada(PedidoParaLlevarDTO cuenta)
     {
         editandoHorarioId = cuenta.IdComanda;
         horaEditando = cuenta.HoraDeseada?.ToLocalTime().ToString("HH:mm") ?? "";
+        errorHorario = null;
+        horarioPasadoPendiente = false;
     }
 
     private void CancelarEdicionHorario()
     {
         editandoHorarioId = null;
         horaEditando = "";
+        errorHorario = null;
+        horarioPasadoPendiente = false;
     }
 
-    private async Task GuardarHoraDeseada(PedidoParaLlevarDTO cuenta)
+    // Vuelve al campo de hora para que el usuario elija otra, sin guardar nada.
+    private void CorregirHorario()
     {
-        var dto = new ActualizarHoraDeseadaDTO { HoraDeseada = ConvertirHoraDeseada(horaEditando) };
-        var respuesta = await http.Put($"api/Comanda/{cuenta.IdComanda}/HoraDeseada", dto);
+        horarioPasadoPendiente = false;
+        errorHorario = null;
+    }
 
-        if (respuesta.Error)
+    // true si la hora escrita (HH:mm) ya pasó respecto de la hora actual de hoy.
+    private bool HoraYaPaso(string horaTexto)
+    {
+        if (string.IsNullOrWhiteSpace(horaTexto)) return false;
+        if (!TimeSpan.TryParse(horaTexto, out var hora)) return false;
+        var ahora = DateTime.Now;
+        return ahora.Date.Add(hora) < ahora.AddMinutes(-1);
+    }
+
+    private async Task QuitarHorarioDesdeAviso(PedidoParaLlevarDTO cuenta)
+    {
+        horaEditando = "";
+        await GuardarHoraDeseada(cuenta, true);
+    }
+
+    // confirmadoHoraPasada = true cuando el usuario ya eligió qué hacer con una hora que ya pasó
+    // (dejarlo para mañana o quitar el horario), para no volver a preguntarle.
+    private async Task GuardarHoraDeseada(PedidoParaLlevarDTO cuenta, bool confirmadoHoraPasada = false)
+    {
+        errorHorario = null;
+
+        // Si no cambió la hora, no hay nada que guardar ni que preguntar.
+        var horaActual = cuenta.HoraDeseada?.ToLocalTime().ToString("HH:mm") ?? "";
+        if (!confirmadoHoraPasada && horaEditando == horaActual)
         {
-            MensajeForm = respuesta.ObtenerError();
+            CancelarEdicionHorario();
             return;
         }
 
-        CancelarEdicionHorario();
-        await CargarSeguimiento();
+        // La hora elegida ya pasó hoy: en vez de mandarla a mañana sin avisar, se pregunta.
+        if (!confirmadoHoraPasada && HoraYaPaso(horaEditando))
+        {
+            horarioPasadoPendiente = true;
+            return;
+        }
+
+        try
+        {
+            var dto = new ActualizarHoraDeseadaDTO { HoraDeseada = ConvertirHoraDeseada(horaEditando) };
+            var respuesta = await http.Put($"api/Comanda/{cuenta.IdComanda}/HoraDeseada", dto);
+
+            if (respuesta.Error)
+            {
+                errorHorario = respuesta.ObtenerError();
+                horarioPasadoPendiente = false;
+                return;
+            }
+
+            CancelarEdicionHorario();
+            await CargarSeguimiento();
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            errorHorario = "No se pudo guardar el horario. Revisá la conexión e intentá de nuevo.";
+            horarioPasadoPendiente = false;
+        }
     }
 
 
