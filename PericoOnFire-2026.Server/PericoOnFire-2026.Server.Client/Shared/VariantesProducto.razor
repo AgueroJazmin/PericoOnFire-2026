@@ -19,6 +19,55 @@
             El nombre se arma con: <b>Nombre + Tamaño</b> (o <b>Tamaño + Nombre</b>, vos elegís el orden). El nombre de la subcategoría no se agrega solo: la carta ya la muestra.
         </p>
 
+        @{
+            var repetidos = GruposRepetidos();
+        }
+        @if (repetidos.Any())
+        {
+            <div class="vp-repetidos">
+                <b>Hay @repetidos.Sum(g => g.Count - 1) productos repetidos</b> (mismas palabras, aunque con otro orden).
+                De cada grupo queda el primero y se eliminan los demás.
+                <ul>
+                    @foreach (var g in repetidos.Take(8))
+                    {
+                        var mismosPrecios = g.Select(x => x.Precio).Distinct().Count() == 1;
+                        <li>
+                            @foreach (var prod in g)
+                            {
+                                <span>@(prod == g[0] ? "queda" : "se elimina"): <b>@prod.Nombre</b> ($ @prod.Precio.ToString("N0")); </span>
+                            }
+                            <small class="text-muted">(@g[0].NombreSubcategoria)</small>
+                            @if (!mismosPrecios)
+                            {
+                                <small class="vp-estado-existe"> Precios distintos: este grupo no se toca, revisalo a mano.</small>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (repetidos.Count > 8)
+                {
+                    <div><small class="text-muted">…y @(repetidos.Count - 8) grupos más.</small></div>
+                }
+
+                @if (!confirmandoRepetidos)
+                {
+                    <button type="button" class="btn btn-sm btn-danger" disabled="@guardando" @onclick="() => confirmandoRepetidos = true">
+                        <i class="bi bi-files"></i> Quitar repetidos
+                    </button>
+                }
+                else
+                {
+                    <span class="me-2">¿Seguro? No se puede deshacer.</span>
+                    <button type="button" class="btn btn-sm btn-danger" disabled="@guardando" @onclick="QuitarRepetidos">
+                        @(guardando ? "Quitando…" : "Sí, quitar")
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@guardando" @onclick="() => confirmandoRepetidos = false">
+                        Cancelar
+                    </button>
+                }
+            </div>
+        }
+
         <div class="vp-paso">
             <label class="form-label">1. Subcategoría y sector <small class="text-muted">(valen para los productos nuevos)</small></label>
             <div class="vp-dos">
@@ -119,7 +168,7 @@
                                     @if (existente != null)
                                     {
                                         <small class="vp-estado vp-estado-existe">
-                                            @(existente.Componentes.Any() ? "Es una promo: no se modifica" : $"Ya cargado: $ {existente.Precio:N0}{(existente.Activo ? "" : " (desactivado)")}")
+                                            @TextoExistente(existente, nombre)
                                         </small>
                                     }
                                     else if (precios[fi][ci] != null)
@@ -203,6 +252,20 @@
     .vp-titulo {
         margin-bottom: .25rem;
     }
+
+    .vp-repetidos {
+        margin-bottom: 1rem;
+        padding: .7rem .8rem;
+        border: 1px solid #f1c0c0;
+        border-radius: 8px;
+        background: #fff5f5;
+        font-size: .9rem;
+    }
+
+        .vp-repetidos ul {
+            margin: .4rem 0;
+            padding-left: 1.1rem;
+        }
 
     .vp-intro {
         color: #6c757d;
@@ -519,48 +582,193 @@
             .Replace('ú', 'u').Replace('ù', 'u').Replace('ü', 'u');
     }
 
+    // Palabras de relleno que no distinguen un producto de otro ("de Pollo" = "Pollo").
+    private static readonly HashSet<string> PalabrasRelleno = new()
+    {
+        "de", "del", "la", "el", "los", "las", "con", "y", "e", "a", "al", "en", "un", "una", "o"
+    };
+
+    // Mismas palabras = mismo producto, sin importar el orden, las tildes, la puntuación ni las
+    // palabras de relleno (por ejemplo "Doble Cheddar", "Cheddar doble" y "de Cheddar (Doble)").
+    private static string ClaveNombre(string? texto)
+    {
+        var limpio = new string(Normalizar(texto).Select(ch => char.IsLetterOrDigit(ch) ? ch : ' ').ToArray());
+        var palabras = limpio.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => !PalabrasRelleno.Contains(w))
+            .OrderBy(w => w, StringComparer.Ordinal);
+        return string.Join(" ", palabras);
+    }
+
+    // Se arma una sola vez por cada cambio de la lista de productos para que escribir no se ponga lento.
+    private ILookup<string, ProductoListadoDTO>? productosPorClave;
+
+    private List<List<ProductoListadoDTO>>? gruposRepetidos;
+    private bool confirmandoRepetidos;
+
+    protected override void OnParametersSet()
+    {
+        productosPorClave = null;
+        gruposRepetidos = null;
+    }
+
+    // Productos con las mismas palabras (en cualquier orden) dentro de una misma subcategoría.
+    // En cada grupo el primero es el que se conserva (prefiere uno activo y, entre iguales, el más viejo).
+    private List<List<ProductoListadoDTO>> GruposRepetidos()
+    {
+        gruposRepetidos ??= Productos
+            .Where(p => !p.Componentes.Any())
+            .GroupBy(p => (p.IdSubcategoria, Clave: ClaveNombre(p.Nombre)))
+            .Where(g => g.Key.Clave.Length > 0 && g.Count() > 1)
+            .Select(g => g.OrderByDescending(p => p.Activo).ThenBy(p => p.Id).ToList())
+            .OrderBy(g => g[0].NombreSubcategoria)
+            .ThenBy(g => g[0].Nombre)
+            .ToList();
+        return gruposRepetidos;
+    }
+
+    private async Task QuitarRepetidos()
+    {
+        if (guardando) return;
+
+        // Si las copias tienen distinto precio no se sabe cuál es la buena: esas quedan para revisar a mano.
+        var seguros = GruposRepetidos().Where(g => g.Select(p => p.Precio).Distinct().Count() == 1).ToList();
+        if (!seguros.Any())
+        {
+            mensajeError = true;
+            mensaje = "Los repetidos tienen precios distintos, así que no los toqué. Revisalos a mano.";
+            confirmandoRepetidos = false;
+            return;
+        }
+
+        guardando = true;
+        var eliminados = 0;
+        var errores = new List<string>();
+
+        try
+        {
+            foreach (var grupo in seguros)
+                foreach (var p in grupo.Skip(1))
+                {
+                    var resp = await http.Delete($"api/Producto/{p.Id}");
+                    if (resp.Error) errores.Add($"{p.Nombre}: {resp.ObtenerError()}");
+                    else eliminados++;
+                }
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            errores.Add("Se cortó la conexión. Revisá qué quedó.");
+        }
+        finally
+        {
+            guardando = false;
+            confirmandoRepetidos = false;
+        }
+
+        mensajeError = errores.Any();
+        mensaje = $"Se eliminaron {eliminados} repetidos." +
+            (errores.Any() ? $" No se pudieron eliminar {errores.Count}: {string.Join(" | ", errores.Take(3))}" : "");
+
+        await OnGuardado.InvokeAsync();
+    }
+
+    // Busca el producto ya cargado con esas mismas palabras (en cualquier orden).
+    // Si hay más de uno, prefiere el de la subcategoría elegida.
     private ProductoListadoDTO? BuscarExistente(string nombre)
     {
-        if (string.IsNullOrWhiteSpace(nombre)) return null;
-        var clave = Normalizar(nombre);
-        return Productos.FirstOrDefault(p => Normalizar(p.Nombre) == clave);
+        var clave = ClaveNombre(nombre);
+        if (clave.Length == 0) return null;
+
+        productosPorClave ??= Productos.ToLookup(p => ClaveNombre(p.Nombre));
+        var iguales = productosPorClave[clave].ToList();
+        return iguales.FirstOrDefault(p => p.IdSubcategoria == idSubcategoria) ?? iguales.FirstOrDefault();
+    }
+
+    private string TextoExistente(ProductoListadoDTO existente, string nombre)
+    {
+        if (existente.Componentes.Any()) return "Es una promo: no se modifica";
+        var texto = Normalizar(existente.Nombre) == Normalizar(nombre)
+            ? "Ya cargado"
+            : $"Ya cargado como \"{existente.Nombre}\"";
+        return $"{texto}: $ {existente.Precio:N0}{(existente.Activo ? "" : " (desactivado)")}";
     }
 
     private static string[] Palabras(string? texto) =>
         (texto ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    // Separa el nombre de un producto ya cargado en (tamaño, nombre base) según el orden elegido.
+    // Separa el nombre de un producto ya cargado en (tamaño, nombre base).
+    // El tamaño puede estar al inicio, al final o en el medio del nombre ("de Pollo 2 Unidades On Fire").
     // Si varios tamaños coinciden, gana el que usa más palabras (así "Simple Perico" va al tamaño "Simple").
     private (int Columna, string Base)? SepararNombre(string nombreProducto, bool usarTipo)
     {
         var palabras = Palabras(nombreProducto);
+        var palabrasTipo = usarTipo ? Palabras(tipo) : Array.Empty<string>();
+
+        if (palabras.Length <= palabrasTipo.Length) return null;
+        if (!palabrasTipo.Select((w, i) => Normalizar(w) == Normalizar(palabras[i])).All(x => x)) return null;
+
+        var resto = palabras.Skip(palabrasTipo.Length).ToArray();
         var mejorColumna = -1;
         var mejorConsumidas = -1;
         var mejorBase = "";
 
         for (var c = 0; c < tamanios.Count; c++)
         {
-            var palabrasTipo = usarTipo ? Palabras(tipo) : Array.Empty<string>();
-            var palabrasTam = Palabras(tamanios[c]);
-            var prefijo = tamanioPrimero ? palabrasTipo.Concat(palabrasTam).ToArray() : palabrasTipo;
-            var sufijo = tamanioPrimero ? Array.Empty<string>() : palabrasTam;
-            var consumidas = prefijo.Length + sufijo.Length;
+            var t = Palabras(tamanios[c]);
+            if (resto.Length <= t.Length) continue;
 
-            if (palabras.Length <= consumidas) continue;
+            // Posiciones posibles del tamaño; se prefiere el lado que indica el orden elegido.
+            var posiciones = Enumerable.Range(0, resto.Length - t.Length + 1);
+            if (!tamanioPrimero) posiciones = posiciones.Reverse();
 
-            var okPrefijo = prefijo.Select((w, i) => Normalizar(w) == Normalizar(palabras[i])).All(x => x);
-            var okSufijo = sufijo.Select((w, i) => Normalizar(w) == Normalizar(palabras[palabras.Length - sufijo.Length + i])).All(x => x);
-            if (!okPrefijo || !okSufijo) continue;
-
-            if (consumidas > mejorConsumidas)
+            var pos = -1;
+            foreach (var i in posiciones)
             {
-                mejorConsumidas = consumidas;
+                var coincide = true;
+                for (var k = 0; k < t.Length && coincide; k++)
+                    coincide = Normalizar(t[k]) == Normalizar(resto[i + k]);
+                if (coincide) { pos = i; break; }
+            }
+            if (pos < 0) continue;
+
+            if (t.Length > mejorConsumidas)
+            {
+                mejorConsumidas = t.Length;
                 mejorColumna = c;
-                mejorBase = string.Join(" ", palabras.Skip(prefijo.Length).Take(palabras.Length - consumidas));
+                mejorBase = string.Join(" ", resto.Take(pos).Concat(resto.Skip(pos + t.Length)));
             }
         }
 
         return mejorColumna < 0 ? null : (mejorColumna, mejorBase);
+    }
+
+    // Tamaños tipo "1 Unidad", "2 Unidades" o "4 Porciones", estén donde estén en el nombre.
+    // Devuelve los tamaños ordenados por número y si hay productos que no llevan ninguno.
+    private (List<string> Tamanios, bool HayHuerfanos)? DetectarTamaniosConUnidad(List<ProductoListadoDTO> candidatos)
+    {
+        var palabrasUnidad = new HashSet<string> { "unidad", "unidades", "porcion", "porciones" };
+        var hallados = new Dictionary<string, (string Texto, int Numero)>();
+        var conTamanio = 0;
+
+        foreach (var p in candidatos)
+        {
+            var w = Palabras(p.Nombre);
+            for (var i = 0; i + 1 < w.Length; i++)
+            {
+                if (!int.TryParse(w[i], out var numero) || !palabrasUnidad.Contains(Normalizar(w[i + 1]))) continue;
+
+                var texto = $"{w[i]} {w[i + 1]}";
+                var clave = Normalizar(texto);
+                if (!hallados.ContainsKey(clave)) hallados[clave] = (texto, numero);
+                conTamanio++;
+                break;
+            }
+        }
+
+        // Hacen falta al menos dos tamaños distintos que cubran al menos la mitad de los productos.
+        if (hallados.Count < 2 || hallados.Count > 6 || conTamanio * 2 < candidatos.Count) return null;
+
+        var tamaniosOrdenados = hallados.Values.OrderBy(h => h.Numero).Select(h => h.Texto).ToList();
+        return (tamaniosOrdenados, conTamanio < candidatos.Count);
     }
 
     private int FilaVacia()
@@ -602,14 +810,8 @@
         return palabras.Any(PalabrasDeTamanio.Contains);
     }
 
-    // Cuando no hay tamaños definidos, los deduce de los nombres ya cargados de la subcategoría.
-    // Un tamaño es una palabra (o hasta 3) que se repite al inicio o al final del nombre en varios
-    // productos (ej.: Simple / Doble / Triple, o 4 Porciones / 8 Porciones).
-    //
-    // Como "Muzarella 4 Porciones" se puede leer de dos maneras (columnas = variedades o columnas =
-    // tamaños), se prueba cada opción y se elige la que mejor separa los PRECIOS: el tamaño es lo que
-    // más cambia el precio (4 porciones vs 8 porciones), mientras que dentro del mismo tamaño los
-    // precios se parecen. Además, solo se acepta si los textos parecen tamaños (números, "doble", "porciones"…).
+    //Aca funciona para detectar tamaños en los productos ya cargados, 
+    // cuando no hay tamaños definidos y no hay precios cargados en la grilla.
     private (List<string> Tamanios, bool TamanioPrimero, bool HayHuerfanos)? DetectarTamanios(List<ProductoListadoDTO> candidatos)
     {
         const int MaximoTamanios = 6;
@@ -678,10 +880,9 @@
         return (mejor.Value.Tams, mejor.Value.Primero, items.Count > mejor.Value.Cubiertos);
     }
 
-    // Trae a la grilla los productos ya cargados de la subcategoría elegida, con sus precios actuales.
-    // Funciona de dos maneras:
-    //  - Con tamaños definidos: ubica cada producto en la columna de su tamaño (ej. Simple, Doble).
-    //  - Sin tamaños: trae todos los productos de la subcategoría (ej. Pizzas), uno por fila.
+    // Trae a la grilla los productos ya cargados de la subcategoría elegida, con sus precios actuales. Funciona de dos maneras:
+    //1ERA Con tamaños definidos: ubica cada producto en la columna de su tamaño (ej. Simple, Doble).
+    //2DA Sin tamaños: trae todos los productos de la subcategoría (ej. Pizzas), uno por fila.
     private void TraerProductos()
     {
         mensajeError = true;
@@ -707,7 +908,19 @@
         var grillaSinPrecios = precios.All(filaPrecios => filaPrecios.All(x => x == null));
         if (sinTamanios && grillaSinPrecios)
         {
-            var detectado = DetectarTamanios(candidatos);
+            var conUnidad = DetectarTamaniosConUnidad(candidatos);
+            if (conUnidad != null)
+            {
+                tamanios = conUnidad.Value.Tamanios.ToList();
+                if (conUnidad.Value.HayHuerfanos) tamanios.Add("");
+                precios = sabores
+                    .Select(_ => Enumerable.Repeat<decimal?>(null, tamanios.Count).ToList())
+                    .ToList();
+                tamaniosDetectados = string.Join(", ", conUnidad.Value.Tamanios);
+                sinTamanios = false;
+            }
+
+            var detectado = sinTamanios ? DetectarTamanios(candidatos) : null;
             if (detectado != null)
             {
                 tamanioPrimero = detectado.Value.TamanioPrimero;
@@ -839,7 +1052,7 @@
             return;
         }
 
-        var repetido = celdas.GroupBy(x => Normalizar(x.Nombre)).FirstOrDefault(g => g.Count() > 1);
+        var repetido = celdas.GroupBy(x => ClaveNombre(x.Nombre)).FirstOrDefault(g => g.Count() > 1);
         if (repetido != null)
         {
             mensaje = $"El nombre \"{repetido.First().Nombre}\" se repite en la grilla. Revisá los tamaños y los nombres.";
